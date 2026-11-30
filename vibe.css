@@ -1,0 +1,34 @@
+/* vibe.css: motion, gestures and taste layer. Loads after style.css; nothing in style.css is changed. */
+#vibe{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;mix-blend-mode:screen}
+
+/* the player glows and breathes with the beat */
+#box{touch-action:none;box-shadow:0 0 calc(24px + var(--beat,0) * 80px) hsl(var(--h) 95% 55% / calc(.16 + var(--beat,0) * .4))}
+#box .inner{transition:transform .65s cubic-bezier(.2,1.5,.4,1);will-change:transform}
+#pbg{transform:scale(calc(1 + var(--beat,0) * .07))}
+
+/* swipe cues */
+.vcue{position:absolute;top:46%;z-index:8;padding:8px 14px;border-radius:99px;font-weight:700;font-size:13px;opacity:0;pointer-events:none;transition:opacity .15s;background:rgba(10,4,16,.6);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.18)}
+#vcR{right:14px;color:#ff8fb8}#vcL{left:14px;color:#8fd3ff}
+#vhint{position:absolute;left:12px;right:12px;bottom:56px;z-index:8;text-align:center;font-size:13px;opacity:.85;transition:opacity 1.2s;pointer-events:none;text-shadow:0 2px 14px #000}
+
+/* top-left chip inside the player */
+.vchip{position:absolute;left:12px;top:12px;z-index:9;border-radius:99px;padding:8px 14px;font-weight:600;font-size:13px;background:rgba(10,4,16,.55);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);transition:transform .25s cubic-bezier(.3,1.6,.5,1)}
+.vchip:active{transform:scale(.92)}
+#box.fs .vchip,#box.vid .vchip{opacity:.0;pointer-events:none}
+
+/* fewer buttons: the dock shows the essentials, the rest sit behind the dots */
+body:not(.more) #tools>:not(#bLove):not(#bSearch):not(#bQ):not(#bSet):not(#bDJ):not(#vMore){display:none}
+#vMore{width:35px;height:35px;display:inline-flex;align-items:center;justify-content:center;padding:0;border-radius:50%}
+body.more #vMore{background:rgba(255,255,255,.28)}
+
+/* taste sheet */
+#vTaste{z-index:30}
+.vbig{font-weight:700;font-size:44px;letter-spacing:-.03em;line-height:1}
+.vsm{margin:6px 0 0;opacity:.7;font-size:13px;line-height:1.45}
+.vtb{display:grid;grid-template-columns:120px 1fr;gap:10px;align-items:center;margin:9px 0;font-size:14px}
+.vtb span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vtb i{display:block;height:8px;border-radius:5px;background:rgba(255,255,255,.12);overflow:hidden}
+.vtb i b{display:block;height:100%;width:0;border-radius:5px;background:linear-gradient(90deg,var(--c1),var(--c2));transition:width 1s cubic-bezier(.2,1,.3,1)}
+.vlink{display:inline-flex;align-items:center;padding:9px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.1);color:#fff;text-decoration:none}
+
+@media (prefers-reduced-motion:reduce){#box .inner,.vcue,#vhint,.vtb i b{transition-duration:.01ms!important}#pbg{transform:none}}
