@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Auto DJ</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{color:#fff;font:14px system-ui,sans-serif;background:linear-gradient(165deg,#1d0a10,#7a1f1a 45%,#e0562b 80%,#ffb15e);background-attachment:fixed}
+#bg{position:fixed;inset:-60px;background-size:cover;background-position:center;filter:blur(60px) brightness(.55) saturate(1.4);opacity:.7;transition:background-image .8s;z-index:0}
+.app{position:relative;z-index:1;display:grid;grid-template-columns:270px 1fr 250px;gap:16px;padding:16px;max-width:1280px;margin:auto}
+@media(max-width:900px){.app{grid-template-columns:1fr}}
+.glass{background:rgba(22,8,10,.42);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.13);border-radius:20px;padding:14px}
+h3{margin:0 0 8px;font-size:13px;letter-spacing:.08em;text-transform:uppercase;opacity:.75}
+main{text-align:center}
+#clock{font-size:clamp(72px,12vw,130px);font-weight:200;line-height:1;letter-spacing:-.04em}
+#date{opacity:.7;margin-bottom:10px}
+.stage{position:relative;width:min(100%,440px);aspect-ratio:16/9;margin:0 auto;border-radius:18px;overflow:hidden;background:#000;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.stage>div{position:absolute;inset:0}.stage iframe{width:100%;height:100%;pointer-events:none}
+#dB{opacity:0}
+#now{margin:12px 0 4px;font-size:17px;font-weight:600;min-height:22px}#sub{opacity:.7;font-size:13px;min-height:18px}
+.bar{height:5px;background:rgba(255,255,255,.2);border-radius:3px;width:min(100%,440px);margin:10px auto;overflow:hidden}.bar i{display:block;height:100%;width:0;background:#fff}
+.ctl{display:inline-flex;gap:10px;padding:8px 14px;border-radius:40px;margin:6px 0 14px}
+button,select,input{font:inherit;color:#fff;border-radius:12px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.1);padding:8px 12px}
+button{cursor:pointer}button:hover{background:rgba(255,255,255,.22)}
+.ctl button{border:0;font-size:18px;background:none;padding:6px 10px}
+.pri{background:#ff4d2e;border-color:#ff4d2e;font-weight:600}.pri:hover{background:#ff6a4f}
+input::placeholder{color:rgba(255,255,255,.5)}
+.find{text-align:left}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}.row>input[type=text]{flex:1;min-width:140px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.chip{border-radius:20px;padding:6px 12px;font-size:13px}.chip.on{background:#fff;color:#2a0d12;border-color:#fff;font-weight:600}
+ul{list-style:none;margin:0;padding:0;max-height:560px;overflow:auto}
+li{display:flex;gap:8px;align-items:center;padding:6px;border-radius:12px;cursor:pointer}
+li:hover{background:rgba(255,255,255,.1)}li.on{background:rgba(255,255,255,.2)}
+li img{width:52px;height:30px;object-fit:cover;border-radius:6px}
+li span{flex:1;font-size:13px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+li button{padding:3px 7px;font-size:13px}
+.pads{display:grid;grid-template-columns:1fr 1fr;gap:8px}.pads button{padding:14px 4px;font-weight:600}
+label{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:13px;opacity:.9}
+details{margin-top:10px}summary{cursor:pointer;opacity:.8}
+small{opacity:.6;font-size:12px;line-height:1.4;display:block;margin-top:8px}
+</style>
+</head>
+<body>
+<div id="bg"></div>
+<div class="app">
+
+<aside class="glass"><h3>Up next</h3><ul id="list"></ul></aside>
+
+<main>
+  <div id="clock">0:00</div><div id="date"></div>
+  <div class="stage"><div id="dA"><div id="pA"></div></div><div id="dB"><div id="pB"></div></div></div>
+  <div id="now">Nothing playing</div><div id="sub">Pick artists or genres below</div>
+  <div class="bar"><i id="prog"></i></div>
+  <div class="ctl glass">
+    <button id="prev" title="Previous">⏮</button><button id="pp" title="Play / pause">▶</button><button id="skip" title="Mix next now">⏭</button><button id="radio" title="Radio from this song">📻</button><button id="mark" title="The song really starts here: remember it">🎯</button><button id="jump" title="Skip 10 seconds">⏩</button>
+  </div>
+  <div class="glass find">
+    <h3>Build your mix</h3>
+    <div class="row" id="s2" style="display:none"><button class="pri" id="signin2">Sign in with Google</button></div>
+    <div class="row"><input type="text" id="artists" placeholder="Artists, comma separated: Burna Boy, Central Cee, Wizkid"><button class="pri" id="go">Play mix</button></div>
+    <div class="chips" id="chips"></div>
+    <div class="row"><button id="liked">❤ My liked videos</button><input type="text" id="urls" placeholder="Paste YouTube links"><button id="addu">Add</button></div>
+    <details id="setup" open><summary>Guest mode (no sign-in)</summary>
+      <div class="row"><input type="text" id="key" placeholder="YouTube API key (free, no login)"></div>
+      <small>Paste a YouTube Data API key once and you can search and play as a guest. Playback needs a web address (GitHub Pages or localhost).</small>
+    </details>
+    <details id="setup2"><summary>Optional: sign in for liked videos</summary>
+      <div class="row"><input type="text" id="gid" placeholder="Google OAuth Client ID"><button id="signin">Sign in</button></div>
+      <small id="auth">Not signed in. Needs http://localhost:8000.</small>
+    </details>
+  </div>
+</main>
+
+<aside class="glass">
+  <h3>Sampler / FX</h3>
+  <div class="pads" id="pads"></div>
+  <small>Keys 1–7 trigger pads.</small>
+  <details open><summary>DJ settings</summary>
+    <label>Song plays <select id="mode"><option value="sec">fixed</option><option value="half">half</option><option value="full">whole</option></select><input id="sec" type="number" value="60" min="10" style="width:64px">s</label>
+    <label>Crossfade <input id="fade" type="number" value="8" min="1" max="30" style="width:64px">s</label>
+    <label><input type="checkbox" id="smart" checked> Smart intro skip</label>
+    <label>Skip video intros <input id="vidskip" type="number" value="8" min="0" max="40" style="width:64px">s</label>
+    <label>Transition FX <select id="fx"><option value="none">None</option><option value="scratch">Scratch</option><option value="riser">Riser + drop</option><option value="horn">Air horn</option><option value="random" selected>Random</option></select></label>
+    <label><input type="checkbox" id="shuf" checked> Shuffle</label>
+    <label>FX volume <input type="range" id="fxv" min="0" max="1" step=".05" value=".6" style="width:90px;padding:0"></label>
+    <label><input type="checkbox" id="bb"> Beat box loop</label>
+    <label>BPM <input type="range" id="bpm" min="70" max="160" value="100" style="width:100px;padding:0"><span id="bpmv">100</span></label>
+  </details>
+  <small>YouTube gives no raw audio, so true beat-matching/EQ isn't possible. Effects are separate sounds mixed on top. Intro skipping works from the song type, plus what you teach it with the 🎯 button.</small>
+</aside>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const st=[0,0],deckVid=['',''];let learned={};try{learned=JSON.parse(localStorage.getItem('adjLearn')||'{}')}catch(e){}
+let P=[],ready=0,active=0,idx=0,fading=false,running=false,paused=false,token=null,queue=[];
+try{$('gid').value=localStorage.getItem('gid')||''}catch(e){}
+
+/* ---- For hosting: put your Google OAuth Client ID here so visitors only tap "Sign in with Google" ---- */
+const CLIENT_ID='';
+if(CLIENT_ID){$('gid').value=CLIENT_ID;$('setup').style.display='none';$('setup2').style.display='none';$('s2').style.display='';$('signin2').onclick=()=>$('signin').click()}
+
+/* ---- Put your YouTube API key here once and nobody is ever asked for a key ---- */
+const API_KEY='AIzaSyCBvxrD00iwnb93XBVqzQNrquN54S1pU04';
+if(API_KEY){$('key').value=API_KEY;$('setup').style.display='none';if(!CLIENT_ID)$('setup2').style.display='none'}
+
+/* clock */
+function clock(){const d=new Date();$('clock').textContent=d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit',hour12:false});$('date').textContent=d.toLocaleDateString([], {weekday:'long',month:'long',day:'numeric'})}
+clock();setInterval(clock,1000);
+
+/* genre chips */
+[['Afrobeats','Afrobeats hits'],['Nigerian','Nigerian music hits'],['Amapiano','Amapiano mix'],['UK Drill','UK drill'],['UK Rap','UK rap hits'],['Afroswing','Afroswing hits'],['Hip Hop','hip hop hits'],['R&B','R&B hits'],['Dancehall','dancehall hits'],['Lo-fi','lofi chill songs'],['House','house music mix'],['Pop','pop hits']]
+.forEach(([l,q])=>{const b=document.createElement('button');b.className='chip';b.textContent=l;b.dataset.q=q;b.onclick=()=>b.classList.toggle('on');$('chips').appendChild(b)});
+
+/* smart start: audio-type uploads start at 0, music videos skip their intro, and anything you mark with the target button is remembered */
+const BAD=/\b(skit|interlude|intro|outro|reaction|interview|podcast|trailer|teaser|behind the scenes|full album|compilation|live)\b/i;
+const isAudio=t=>/ - Topic$/i.test(t.ch||'')||/official audio|lyrics?|visuali[sz]er|\baudio\b/i.test(t.title);
+function startFor(t){
+  if(learned[t.id]!=null)return learned[t.id];
+  if(!$('smart').checked||!t.ch)return 0;
+  return isAudio(t)?0:Math.max(0,+$('vidskip').value||0);
+}
+
+/* ---------- YouTube players ---------- */
+window.onYouTubeIframeAPIReady=()=>{
+  ['pA','pB'].forEach((id,i)=>{P[i]=new YT.Player(id,{width:'100%',height:'100%',playerVars:{playsinline:1,controls:0,rel:0,disablekb:1},events:{onReady:()=>ready++,onError:e=>{if(running&&!fading&&P[active]===e.target)crossfade(1)}}})});
+};
+const vol=(i,v)=>{try{P[i].setVolume(Math.round(v))}catch(e){}};
+const op=(i,v)=>{$(i?'dB':'dA').style.opacity=v};
+const thumb=id=>'https://i.ytimg.com/vi/'+id+'/hqdefault.jpg';
+
+function render(){
+  $('list').innerHTML=queue.map((t,i)=>`<li class="${i===idx?'on':''}" data-i="${i}"><img src="${thumb(t.id)}" alt=""><span>${esc(t.title)}</span><button data-r="${i}" title="Start radio from this song">📻</button></li>`).join('');
+  const t=queue[idx];
+  if(t&&running){$('now').textContent=t.title;$('sub').textContent=t.ch||'';$('bg').style.backgroundImage=`url(${thumb(t.id)})`}
+  $('pp').textContent=paused?'▶':'⏸';
+}
+$('list').onclick=e=>{
+  const r=e.target.closest('[data-r]');if(r){e.stopPropagation();return radioFrom(+r.dataset.r)}
+  const li=e.target.closest('li');if(li){idx=+li.dataset.i;hardStart()}
+};
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+const weave=lists=>{const out=[],seen=new Set();for(let i=0;;i++){let any=false;for(const l of lists)if(l[i]){any=true;if(!seen.has(l[i].id)){seen.add(l[i].id);out.push(l[i])}}if(!any)break}return out};
+const busy=m=>{$('sub').textContent=m};
+function setQueue(items){if(!items.length)return busy('No songs found.');queue=$('shuf').checked?shuffle(items):items;idx=0;hardStart()}
+
+function hardStart(){
+  if(ready<2)return alert('Players are still loading. Try again in a moment.');
+  ac();running=true;paused=false;fading=false;
+  P.forEach(p=>p.stopVideo());
+  active=0;vol(0,100);vol(1,0);op(0,1);op(1,0);
+  {const t=queue[idx];st[0]=startFor(t);deckVid[0]=t.id;P[0].loadVideoById({videoId:t.id,startSeconds:st[0]})}render();
+}
+const limitFor=(d,s=0)=>{const m=$('mode').value,a=d-s;return Math.min(d,s+(m==='half'?a/2:m==='full'?a:+$('sec').value))};
+setInterval(()=>{
+  if(!running||paused||ready<2||fading)return;
+  const p=P[active],d=p.getDuration(),c=p.getCurrentTime();if(!d)return;
+  const s=st[active]||0,L=limitFor(d,s);
+  $('prog').style.width=Math.max(0,Math.min(100,(c-s)/(L-s)*100))+'%';
+  const f=Math.min(+$('fade').value,(L-s)/2);
+  if(c>=L-f||p.getPlayerState()===0)crossfade(f);
+},250);
+
+function crossfade(f,dir=1){
+  if(fading||!queue.length)return;
+  fading=true;f=f||+$('fade').value;
+  const out=active,inn=1-active;
+  idx=(idx+dir+queue.length)%queue.length;
+  vol(inn,0);op(inn,0);{const t=queue[idx];st[inn]=startFor(t);deckVid[inn]=t.id;P[inn].loadVideoById({videoId:t.id,startSeconds:st[inn]})}render();
+  let m=$('fx').value;if(m==='random')m=['scratch','riser','horn'][Math.random()*3|0];
+  if(m!=='none')ac();
+  if(m==='scratch'){S.scratch(AC.currentTime+f*.35);let k=0;const s=setTimeout(function w(){try{P[out].setPlaybackRate(k%2?2:.25)}catch(e){}if(++k<7)setTimeout(w,110);else try{P[out].setPlaybackRate(1)}catch(e){}},f*350)}
+  if(m==='riser')S.riser(AC.currentTime,f);
+  if(m==='horn')S.horn(AC.currentTime+f*.5);
+  const t0=Date.now(),iv=setInterval(()=>{
+    const t=Math.min(1,(Date.now()-t0)/(f*1000));
+    vol(out,100*Math.cos(t*Math.PI/2));vol(inn,100*Math.sin(t*Math.PI/2));op(out,1-t);op(inn,t);
+    if(t>=1){clearInterval(iv);P[out].pauseVideo();op(out,0);active=inn;fading=false}
+  },100);
+}
+$('skip').onclick=()=>running&&crossfade();
+$('prev').onclick=()=>running&&crossfade(0,-1);
+$('pp').onclick=()=>{
+  if(!queue.length)return;
+  if(!running)return hardStart();
+  paused=!paused;paused?P[active].pauseVideo():P[active].playVideo();render();
+};
+
+$('mark').onclick=()=>{
+  if(!running)return;const id=deckVid[active];if(!id)return;const c=Math.floor(P[active].getCurrentTime());
+  learned[id]=c;try{localStorage.setItem('adjLearn',JSON.stringify(learned))}catch(e){}
+  busy('🎯 Saved: this song will start at '+c+'s from now on');
+};
+$('jump').onclick=()=>{if(running&&!fading)P[active].seekTo(P[active].getCurrentTime()+10,true)};
+
+/* ---------- YouTube data ---------- */
+async function yt(path){
+  const key=$('key').value.trim();
+  if(!token&&!key)throw new Error('Paste a YouTube API key first (Guest mode).');
+  const r=await fetch('https://www.googleapis.com/youtube/v3/'+path+(token?'':'&key='+encodeURIComponent(key)),token?{headers:{Authorization:'Bearer '+token}}:{});
+  const j=await r.json();
+  if(j.error){if(token){token=null;$('auth').textContent='Session ended. Sign in again.';if(CLIENT_ID)$('s2').style.display=''}throw new Error(j.error.message)}
+  return j;
+}
+const dec=s=>{const t=document.createElement('textarea');t.innerHTML=s;return t.value};
+async function search(q,n=10){
+  const j=await yt('search?part=snippet&type=video&videoCategoryId=10&videoEmbeddable=true&maxResults='+Math.min(50,n+8)+'&q='+encodeURIComponent(q+' audio'));
+  const sc=t=>(/ - Topic$/i.test(t.ch)?2:0)+(isAudio(t)?1.5:0)-(/official (music )?video|music video/i.test(t.title)?1:0);
+  return j.items.map(i=>({id:i.id.videoId,title:dec(i.snippet.title),ch:dec(i.snippet.channelTitle)}))
+    .filter(t=>!BAD.test(t.title)).map((t,i)=>({t,k:sc(t)-i*.02})).sort((a,b)=>b.k-a.k).slice(0,n).map(x=>x.t);
+}
+$('go').onclick=async()=>{
+  const qs=[...$('artists').value.split(',').map(s=>s.trim()).filter(Boolean).map(s=>s+' songs'),...[...document.querySelectorAll('.chip.on')].map(c=>c.dataset.q)];
+  if(!qs.length)return alert('Type some artists and/or pick genres.');
+  try{busy('Finding songs…');const per=Math.max(6,Math.min(15,50/qs.length|0));setQueue(weave(await Promise.all(qs.map(q=>search(q,per)))))}catch(e){alert(e.message)}
+};
+async function radioFrom(i){
+  const t=queue[i];if(!t)return;
+  const clean=t.title.replace(/[\(\[].*?[\)\]]/g,'').replace(/official|video|audio|lyrics|visuali[sz]er/ig,'').replace(/\s+/g,' ').trim();
+  const artist=(t.ch||'').replace(/ - Topic|VEVO/ig,'').trim();
+  try{
+    busy('Starting radio…');
+    const lists=await Promise.all([search('songs like '+clean,15),search(artist+' similar artists songs',12),search(clean+' mix',10)]);
+    const rest=shuffle(weave(lists).filter(x=>x.id!==t.id));
+    queue=[t,...rest];idx=0;
+    if(running&&i===idx&&!fading&&queue[0].id===t.id&&i===0){render()}else hardStart();
+    busy('📻 Radio: '+clean);
+  }catch(e){alert(e.message)}
+}
+$('radio').onclick=()=>queue.length&&radioFrom(idx);
+if(!API_KEY)try{$('key').value=localStorage.getItem('ykey')||''}catch(e){}
+$('key').oninput=()=>{try{localStorage.setItem('ykey',$('key').value.trim())}catch(e){}};
+$('liked').onclick=async()=>{
+  if(!token)return alert('Liked videos need Google sign-in (optional section). Search works without it.');
+  try{const j=await yt('videos?part=snippet&myRating=like&maxResults=50');setQueue(j.items.map(i=>({id:i.id,title:dec(i.snippet.title),ch:dec(i.snippet.channelTitle)})))}catch(e){alert(e.message)}
+};
+const vid=u=>(u.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([\w-]{11})/)||[])[1];
+$('addu').onclick=()=>{
+  const items=$('urls').value.split(/[, \n]+/).map(vid).filter(Boolean).map(id=>({id,title:'YouTube '+id,ch:''}));
+  if(!items.length)return alert('No valid YouTube links found.');
+  queue=queue.concat(items);$('urls').value='';render();
+};
+$('signin').onclick=()=>{
+  if(location.protocol==='file:')return alert('Sign-in cannot work when the file is opened directly. Use Guest mode with an API key, or open http://localhost:8000/index.html.');
+  const id=$('gid').value.trim();if(!id)return alert('Paste your Google OAuth Client ID first.');
+  try{localStorage.setItem('gid',id)}catch(e){}
+  if(!window.google)return alert('Google sign-in script did not load.');
+  google.accounts.oauth2.initTokenClient({client_id:id,scope:'https://www.googleapis.com/auth/youtube.readonly',
+    callback:r=>{if(r.access_token){token=r.access_token;$('auth').textContent='Signed in ✓';$('setup').open=false;if(CLIENT_ID)$('s2').style.display='none'}else $('auth').textContent='Sign-in failed.'}}).requestAccessToken();
+};
+
+/* ---------- Sampler / FX synth (Web Audio) ---------- */
+let AC,mg;
+function ac(){if(!AC){AC=new(window.AudioContext||window.webkitAudioContext)();mg=AC.createGain();mg.connect(AC.destination)}mg.gain.value=+$('fxv').value;AC.resume();return AC}
+function nz(d){const b=AC.createBuffer(1,AC.sampleRate*d,AC.sampleRate),a=b.getChannelData(0);for(let i=0;i<a.length;i++)a[i]=Math.random()*2-1;const s=AC.createBufferSource();s.buffer=b;return s}
+function env(node,t,a,d,pk){const g=AC.createGain();g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(pk,t+a);g.gain.exponentialRampToValueAtTime(.0001,t+a+d);node.connect(g);g.connect(mg)}
+function filt(type,f,q){const x=AC.createBiquadFilter();x.type=type;x.frequency.value=f;if(q)x.Q.value=q;return x}
+const S={
+  kick(t){const o=AC.createOscillator();o.frequency.setValueAtTime(160,t);o.frequency.exponentialRampToValueAtTime(40,t+.25);env(o,t,.005,.35,1);o.start(t);o.stop(t+.45)},
+  snare(t){const n=nz(.3),f=filt('highpass',1200);n.connect(f);env(f,t,.002,.2,.7);n.start(t);const o=AC.createOscillator();o.type='triangle';o.frequency.value=190;env(o,t,.002,.12,.5);o.start(t);o.stop(t+.2)},
+  hat(t){const n=nz(.1),f=filt('highpass',7000);n.connect(f);env(f,t,.001,.05,.4);n.start(t)},
+  clap(t){const n=nz(.3),f=filt('bandpass',1500,1.2);n.connect(f);env(f,t,.003,.18,.9);n.start(t)},
+  horn(t){[520,655,780].forEach(fr=>{const o=AC.createOscillator();o.type='sawtooth';o.frequency.value=fr;const l=AC.createOscillator(),lg=AC.createGain();l.frequency.value=6;lg.gain.value=6;l.connect(lg);lg.connect(o.frequency);env(o,t,.02,.9,.2);o.start(t);l.start(t);o.stop(t+1);l.stop(t+1)})},
+  scratch(t){const n=nz(.6),f=filt('bandpass',300,4);f.frequency.setValueAtTime(300,t);[[2600,.08],[500,.16],[3300,.26],[350,.4]].forEach(([v,x])=>f.frequency.exponentialRampToValueAtTime(v,t+x));n.connect(f);env(f,t,.01,.45,.9);n.start(t)},
+  riser(t,d){d=Math.min(d,8);const n=nz(d+.1),f=filt('bandpass',250,3);f.frequency.setValueAtTime(250,t);f.frequency.exponentialRampToValueAtTime(9000,t+d);n.connect(f);env(f,t,d,.05,.7);n.start(t);S.kick(t+d);const o=AC.createOscillator();o.frequency.setValueAtTime(70,t+d);o.frequency.exponentialRampToValueAtTime(30,t+d+.8);env(o,t+d,.01,.8,.9);o.start(t+d);o.stop(t+d+1)}
+};
+const padList=[['Kick','kick'],['Snare','snare'],['Hat','hat'],['Clap','clap'],['Air horn','horn'],['Scratch','scratch'],['Riser','riser']];
+padList.forEach(([l,k],i)=>{const b=document.createElement('button');b.textContent=(i+1)+' · '+l;b.onclick=()=>pad(k);$('pads').appendChild(b)});
+function pad(k){ac();S[k](AC.currentTime,2)}
+addEventListener('keydown',e=>{if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)||e.repeat)return;const p=padList[+e.key-1];if(p)pad(p[1])});
+
+/* beat box loop */
+let bbT=null,bstep=0;
+function bbStart(){
+  clearInterval(bbT);$('bpmv').textContent=$('bpm').value;
+  if(!$('bb').checked)return;ac();bstep=0;
+  bbT=setInterval(()=>{const t=AC.currentTime,s=bstep++%16;
+    if([0,6,10].includes(s))S.kick(t);if(s===4||s===12)S.snare(t);if(s%2===0)S.hat(t);if(s===15)S.hat(t);
+  },60000/$('bpm').value/4);
+}
+$('bb').onchange=bbStart;$('bpm').oninput=bbStart;$('fxv').oninput=()=>{if(mg)mg.gain.value=+$('fxv').value};
+</script>
+<script src="https://www.youtube.com/iframe_api"></script>
+<script src="https://accounts.google.com/gsi/client" async></script>
+</body>
+</html>
