@@ -43,7 +43,7 @@ function startFor(t){
 }
 
 let vidOn=false;
-function lowData(){const m=$('ds').value;if(m==='on')return true;if(m==='off')return false;return MOB||!!NC.saveData||/(^|-)(2g|3g)$/.test(NC.effectiveType||'')||NC.type==='cellular'}
+function lowData(){const m=$('ds').value;if(m==='on')return true;if(m==='off')return false;return MOB||(navigator.hardwareConcurrency||8)<=4||(navigator.deviceMemory||8)<=4||!!NC.saveData||/(^|-)(2g|3g)$/.test(NC.effectiveType||'')||NC.type==='cellular'}
 function qLevel(){if(!vidOn)return{w:356,h:200,q:'tiny'};if(lowData())return{w:480,h:270,q:'medium'};return{w:0,h:0,q:'default'}}
 function applyQ(p){try{p.setPlaybackQuality(qLevel().q)}catch(e){}}
 function layoutDecks(){
