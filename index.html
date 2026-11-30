@@ -22,11 +22,12 @@
         <img id="pbg" alt="">
         <div class="vwrap"><div id="dA"><div id="pA"></div></div><div id="dB"><div id="pB"></div></div></div>
         <div id="poster"><div id="pcov"><img id="pimg" alt=""></div><div id="ptitle">Pick something to play</div><div id="partist">Open the start menu to begin</div><div class="eq"><i></i><i></i><i></i><i></i><i></i></div></div>
+        <div id="taste-pill"><svg viewBox="0 0 24 24"><path d="M12 20.5S4 15.3 4 9.8A4.3 4.3 0 0112 8a4.3 4.3 0 018 1.8c0 5.5-8 10.7-8 10.7z"/></svg><span id="taste-text">Learning…</span></div>
         <div id="vtitle"><b id="vt1"></b><span id="vt2"></span></div>
         <div id="edge"></div>
         <div class="boxctl"><button id="bVid" title="Show the video (uses more data)"></button><button id="bFS" title="Full screen video"></button></div>
         <div id="toast"></div>
-        <div id="fsctl" class="glass"><button class="ib" id="fprev"></button><button class="ib" id="fpp"></button><button class="ib" id="fnext"></button><div class="bar" id="fbar"><i id="fprog"></i></div><span id="ftime">0:00</span><button class="ib" id="fexit"></button></div>
+        <div id="fsctl" class="glass"><button class="ib" id="fprev" aria-label="Previous"></button><button class="ib" id="fpp" aria-label="Play or pause"></button><button class="ib" id="fnext" aria-label="Next"></button><div class="bar" id="fbar"><i id="fprog"></i></div><span id="ftime">0:00</span><button class="ib" id="fexit" aria-label="Exit full screen"></button></div>
       </div>
     </section>
 
@@ -35,7 +36,7 @@
     <footer id="dock" class="glass">
       <div id="card"><img id="art" alt=""><div><div id="now">Nothing playing</div><div id="sub">Tap the start button to pick songs</div></div></div>
       <div id="mid">
-        <div class="tr"><button class="ib" id="prev" title="Previous"></button><button class="ib" id="pp" title="Play / pause"></button><button class="ib" id="skip" title="Mix next now"></button></div>
+        <div class="tr"><button class="ib" id="prev" title="Previous" aria-label="Previous track"></button><button class="ib" id="pp" title="Play / pause" aria-label="Play or pause"></button><button class="ib" id="skip" title="Mix next now" aria-label="Next track"></button></div>
         <div class="pl2"><span id="tc">0:00</span><div class="bar" id="pbar"><i id="prog"></i><u id="mixmk"></u><b id="knob"></b></div><span id="td">0:00</span></div>
       </div>
       <div id="tools">
@@ -103,18 +104,9 @@
     <option value="classical">Classical</option>
     <option value="theatre">Theatre (Spatial)</option>
   </select></div>
-  <div class="eq-bar">
-    <label>Bass <span id="eqBassVal">0</span></label>
-    <input type="range" class="eq-slider" id="eqBass" min="-10" max="10" value="0">
-  </div>
-  <div class="eq-bar">
-    <label>Mid <span id="eqMidVal">0</span></label>
-    <input type="range" class="eq-slider" id="eqMid" min="-10" max="10" value="0">
-  </div>
-  <div class="eq-bar">
-    <label>Treble <span id="eqTrebleVal">0</span></label>
-    <input type="range" class="eq-slider" id="eqTreble" min="-10" max="10" value="0">
-  </div>
+  <div class="eq-bar"><label>Bass <span id="eqBassVal">0</span></label><input type="range" class="eq-slider" id="eqBass" min="-10" max="10" value="0"></div>
+  <div class="eq-bar"><label>Mid <span id="eqMidVal">0</span></label><input type="range" class="eq-slider" id="eqMid" min="-10" max="10" value="0"></div>
+  <div class="eq-bar"><label>Treble <span id="eqTrebleVal">0</span></label><input type="range" class="eq-slider" id="eqTreble" min="-10" max="10" value="0"></div>
 
   <h3>Data and video</h3>
   <label>Data saver <select id="ds"><option value="auto">Auto (low data on phones and mobile data)</option><option value="on">Always low data</option><option value="off">Full quality</option></select></label>
