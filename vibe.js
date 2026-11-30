@@ -131,25 +131,16 @@ const bpmOf=id=>{let h=0;for(const c of id)h=(h*31+c.charCodeAt(0))>>>0;return 9
 function burst(){
   if(RM||LITE)return;const r=box.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
   for(let i=0;i<40;i++){const a=Math.random()*6.28,s=2+Math.random()*7;ps.push({x:cx,y:cy,vx:Math.cos(a)*s,vy:Math.sin(a)*s-2,l:1,r:2+Math.random()*4})}
+  const hv=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--h'));if(!isNaN(hv))H=hv;
+  if(!looping){looping=true;requestAnimationFrame(frame)}
 }
-function frame(now){
-  requestAnimationFrame(frame);fc++;
-  const off=document.body.dataset.lights==='0',play=running&&!paused;
-  if(fc%8===0){const v=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--h'));if(!isNaN(v))tgH=v}
-  H+=(((tgH-H+540)%360)-180)*.04;
-  const t=queue[idx],ph=now/1000*(t?bpmOf(t.id):100)/60,k=play?Math.pow(1-(ph%1),3):0;
-  beat+=(k-beat)*.35;box.style.setProperty('--beat',beat.toFixed(2));
-  const bi=Math.floor(ph);if(play&&bi!==lastB){lastB=bi;}
-  x.clearRect(0,0,W,Hh);if(off)return;
-  const r=box.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2,s=Math.max(r.width,r.height),e=play?1:.35;
-  x.globalCompositeOperation='lighter';
-  for(let i=0;i<3;i++){
-    const a=now/9000+i*2.1,gx=W*(.5+.38*Math.sin(a)),gy=Hh*(.5+.3*Math.cos(a*1.3)),rr=Math.max(W,Hh)*(.35+beat*.06),g=x.createRadialGradient(gx,gy,0,gx,gy,rr);
-    g.addColorStop(0,`hsl(${H+i*55} 90% 50% / ${.16*e+beat*.07})`);g.addColorStop(1,'hsl(0 0% 0% / 0)');x.fillStyle=g;x.fillRect(0,0,W,Hh);
-  }
+let looping=false;
+function frame(){
+  x.clearRect(0,0,W,Hh);
+  if(!ps.length){looping=false;return}
   for(let i=ps.length-1;i>=0;i--){const p=ps[i];p.x+=p.vx;p.y+=p.vy;p.vy+=.18;p.l-=.018;if(p.l<=0){ps.splice(i,1);continue}
     x.fillStyle=`hsl(${H+i*7} 95% 70% / ${p.l})`;x.beginPath();x.arc(p.x,p.y,p.r*p.l,0,6.2832);x.fill()}
-  x.globalCompositeOperation='source-over';
+  requestAnimationFrame(frame);
 }
-if(LITE)cv.remove();else requestAnimationFrame(frame);
+if(LITE)cv.remove();
 })();
