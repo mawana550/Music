@@ -3,89 +3,144 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#06020c">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;900&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
 <title>Auto DJ Studio</title>
 <style>
-*{box-sizing:border-box}
-body{margin:0;min-height:100vh;color:#fff;font:15px system-ui,sans-serif;background:linear-gradient(165deg,#1d0a10,#7a1f1a 45%,#e0562b 80%,#ffb15e) fixed;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
-.app{max-width:560px;margin:auto;padding:14px}
-.glass{background:rgba(22,8,10,.45);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.13);border-radius:20px;padding:14px;margin-bottom:12px}
-h1{font-size:20px;margin:4px 0 12px;display:flex;justify-content:space-between;align-items:center}
-h1 a{font-size:13px;color:#ffd7c4}
-h3{margin:0 0 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.7}
-#now{font-size:20px;font-weight:600;min-height:26px;word-break:break-word}#sub{opacity:.75;font-size:13px;min-height:18px;margin-top:2px}
-.bar{height:5px;background:rgba(255,255,255,.2);border-radius:3px;margin:12px 0;overflow:hidden}.bar i{display:block;height:100%;width:0;background:#fff}
-button,select,input,.btn{font:inherit;color:#fff;border-radius:12px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.1);padding:10px 14px;cursor:pointer}
-.pri{background:#ff4d2e;border-color:#ff4d2e;font-weight:600}
+:root{--h:280;--ink:#f6efff;--dim:rgba(246,239,255,.62);--acc:hsl(var(--h) 95% 66%);--glass:rgba(14,6,24,.62)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;background:#06020c;color:var(--ink);font:15px/1.45 Figtree,system-ui,sans-serif;overflow:hidden;overscroll-behavior:none}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+#stage{position:fixed;inset:0;touch-action:none;user-select:none;-webkit-user-select:none;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:env(safe-area-inset-top) 24px env(safe-area-inset-bottom);text-align:center}
+#card{position:relative;margin-top:30vh;max-width:min(92vw,760px);will-change:transform}
+#now{font:900 clamp(30px,8.2vw,76px)/1 Unbounded,system-ui,sans-serif;letter-spacing:-.03em;text-wrap:balance;word-break:break-word;text-shadow:0 6px 50px rgba(0,0,0,.55)}
+#sub{margin-top:14px;color:var(--dim);font-size:15px;min-height:22px}
+.cue{position:fixed;top:44%;font:700 13px Unbounded,sans-serif;letter-spacing:.04em;opacity:0;transition:opacity .15s;pointer-events:none}
+#cL{left:22px;color:#8fd3ff}#cR{right:22px;color:#ff8fb8}
+.chip{position:fixed;top:calc(14px + env(safe-area-inset-top));padding:9px 14px;border-radius:99px;background:var(--glass);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.14);color:var(--ink);font:600 13px Figtree,sans-serif;cursor:pointer;transition:transform .25s cubic-bezier(.3,1.6,.5,1)}
+.chip:active{transform:scale(.92)}
+#cLib{left:14px}#cYou{right:14px}
+#go{position:fixed;left:50%;bottom:calc(86px + env(safe-area-inset-bottom));translate:-50% 0;padding:20px 44px;border:0;border-radius:99px;color:#fff;font:700 17px Unbounded,sans-serif;background:linear-gradient(120deg,hsl(var(--h) 90% 58%),hsl(calc(var(--h) + 50) 95% 58%));box-shadow:0 0 0 0 hsl(var(--h) 95% 60%/.6);animation:pulse 2.4s infinite;cursor:pointer}
+@keyframes pulse{70%{box-shadow:0 0 0 34px hsl(var(--h) 95% 60%/0)}100%{box-shadow:0 0 0 0 transparent}}
+#go.off{opacity:0;pointer-events:none;transition:opacity .4s}
+#hint{position:fixed;left:0;right:0;bottom:calc(30px + env(safe-area-inset-bottom));text-align:center;color:var(--dim);font-size:13px;transition:opacity 1s}
+#bar{position:fixed;left:0;right:0;bottom:0;height:4px;background:rgba(255,255,255,.1)}
+#prog{height:100%;width:0;background:var(--acc);box-shadow:0 0 18px var(--acc)}
+#toast{position:fixed;left:50%;top:calc(66px + env(safe-area-inset-top));translate:-50% -14px;padding:10px 16px;border-radius:14px;background:var(--glass);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.14);opacity:0;transition:.35s cubic-bezier(.3,1.4,.5,1);pointer-events:none;max-width:88vw;text-align:center;font-size:14px}
+#toast.on{opacity:1;translate:-50% 0}
+.sheet{position:fixed;left:0;right:0;bottom:0;max-height:84vh;overflow:auto;padding:10px 20px calc(24px + env(safe-area-inset-bottom));background:var(--glass);backdrop-filter:blur(26px);-webkit-backdrop-filter:blur(26px);border-radius:28px 28px 0 0;border-top:1px solid rgba(255,255,255,.16);transform:translateY(105%);transition:transform .5s cubic-bezier(.2,1,.3,1);max-width:640px;margin:auto}
+.sheet.on{transform:none}
+.grab{width:46px;height:5px;border-radius:3px;background:rgba(255,255,255,.3);margin:0 auto 14px;cursor:pointer}
+#veil{position:fixed;inset:0;background:rgba(0,0,0,.4);opacity:0;pointer-events:none;transition:opacity .4s}#veil.on{opacity:1;pointer-events:auto}
+h3{margin:18px 0 8px;font:700 15px Unbounded,sans-serif}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
-label{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:14px}
-input[type=number]{width:70px}input[type=checkbox]{width:18px;height:18px;padding:0}
-ul{list-style:none;margin:0;padding:0;max-height:340px;overflow:auto}
-li{display:flex;justify-content:space-between;gap:8px;padding:10px 8px;border-radius:10px;cursor:pointer;align-items:center}
-li.on{background:rgba(255,255,255,.2)}li span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}li small{opacity:.7;white-space:nowrap}
-small.n{display:block;opacity:.65;font-size:12px;line-height:1.4;margin-top:8px}
+button,select,input,.btn{font:inherit;color:var(--ink);border-radius:14px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);padding:11px 15px;cursor:pointer;transition:transform .2s cubic-bezier(.3,1.6,.5,1),background .2s}
+button:active,.btn:active{transform:scale(.94)}
+button:focus-visible,.chip:focus-visible,#go:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.pri{background:var(--acc);border-color:transparent;color:#12041c;font-weight:700}
+label{display:flex;align-items:center;gap:8px;margin-top:10px}
+input[type=number]{width:72px}input[type=checkbox]{width:20px;height:20px;padding:0;accent-color:hsl(var(--h) 90% 60%)}
+ul{list-style:none;margin:6px 0 0;padding:0}
+li{display:flex;gap:10px;align-items:center;padding:11px 10px;border-radius:14px;cursor:pointer;transition:background .2s}
+li:active{background:rgba(255,255,255,.14)}li.on{background:rgba(255,255,255,.18)}
+li span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}li small{color:var(--dim);white-space:nowrap}
+small.n{display:block;color:var(--dim);font-size:13px;margin-top:8px}
+.tb{display:grid;grid-template-columns:110px 1fr 36px;gap:10px;align-items:center;margin:9px 0;font-size:14px}
+.tb i{display:block;height:8px;border-radius:5px;background:rgba(255,255,255,.1);overflow:hidden}.tb i b{display:block;height:100%;width:0;background:var(--acc);border-radius:5px;transition:width 1s cubic-bezier(.2,1,.3,1)}
+.big{font:900 40px Unbounded,sans-serif;letter-spacing:-.03em}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition-duration:.01ms!important}}
 </style>
 </head>
 <body>
-<div class="app">
-<h1>🎧 Auto DJ Studio <a href="index.html">YouTube mode →</a></h1>
-
-<div class="glass">
-  <div id="now">Add your songs to begin</div><div id="sub"></div>
-  <div class="bar"><i id="prog"></i></div>
-  <div class="row">
-    <button class="pri" id="start">▶ Start Auto DJ</button>
-    <button id="pp">⏸</button><button id="skip">⏭ Mix next</button>
-  </div>
+<canvas id="cv"></canvas>
+<div id="stage" aria-label="Swipe right to love, left to mix next, up for songs, down for your taste. Tap to pause.">
+  <div id="card"><div id="now">Your DJ is ready</div><div id="sub">Add a few songs, then press start</div></div>
 </div>
+<div class="cue" id="cL">MIX NEXT</div><div class="cue" id="cR">LOVE</div>
+<button class="chip" id="cLib">Songs</button><button class="chip" id="cYou">Your taste</button>
+<button id="go">Start</button>
+<div id="hint">Swipe right to love · left to mix next · up for songs · down for you</div>
+<div id="bar"><div id="prog"></div></div>
+<div id="toast" role="status"></div>
+<div id="veil"></div>
 
-<div class="glass">
-  <h3>Library</h3>
-  <div class="row"><label class="btn" style="margin:0">＋ Add songs<input id="file" type="file" accept="audio/*" multiple hidden></label><button id="clear">Clear</button></div>
+<div class="sheet" id="lib">
+  <div class="grab"></div>
+  <div class="row"><label class="btn" style="margin:0">Add songs<input id="file" type="file" accept="audio/*" multiple hidden></label><button id="clear">Clear</button></div>
   <div class="row"><input id="oq" type="text" placeholder="Search online: artist, genre, mood" style="flex:1;min-width:150px"><select id="og"><option value="">Any genre</option><option>Hip-Hop/Rap</option><option>R&amp;B/Soul</option><option>Dancehall</option><option>Reggae</option><option>Electronic</option><option>House</option><option>Trap</option><option>Pop</option><option>Lo-Fi</option><option>World</option></select><button class="pri" id="find">Find online</button></div>
-  <small class="n" id="st">Find songs online (nothing is downloaded to your phone's storage), or add your own audio files. Each song is analyzed for BPM and intro length the first time it plays.</small>
+  <small class="n" id="st">Online songs stream without downloading. Each song is analyzed for tempo, intro and sound the first time it plays.</small>
   <ul id="list"></ul>
 </div>
 
-<div class="glass">
-  <h3>Smart settings</h3>
+<div class="sheet" id="you">
+  <div class="grab"></div>
+  <div class="big" id="conf">0%</div><small class="n" style="margin-top:0" id="confT">Love songs with a swipe right. Skip with a swipe left. Your DJ learns from both, and from what you let play.</small>
+  <h3>What you love</h3><div id="tb"></div>
+  <h3>Mix settings</h3>
   <label>Each song plays <select id="mode"><option value="sec">fixed</option><option value="half">half</option><option value="full">whole</option></select><input id="sec" type="number" value="60" min="20"> s</label>
   <label>Crossfade <input id="fade" type="number" value="8" min="2" max="20"> s</label>
   <label><input type="checkbox" id="intro" checked> Skip quiet intros</label>
-  <label><input type="checkbox" id="tempo" checked> Match tempo (BPM) when mixing</label>
+  <label><input type="checkbox" id="tempo" checked> Match tempo when mixing</label>
   <label><input type="checkbox" id="sweep" checked> Filter sweep on the outgoing song</label>
-  <small class="n">Next songs are picked by similar BPM and similar sound (brightness and loudness). Tempo matching speeds a song up or down by up to 10%, which also shifts its pitch slightly. Intro skipping looks for a quiet lead-in and jumps past it; it can't tell speech from music.</small>
-</div>
+  <div class="row"><button id="reset">Reset my taste</button></div>
+  <small class="n">Loved songs play in full. Tempo matching shifts speed by up to 10%, which shifts pitch slightly.</small>
 </div>
 <audio id="aud" playsinline></audio>
 
 <script>
-const $=id=>document.getElementById(id);
-const status=m=>$('st').textContent=m;
-let AC,mst,aud,lib=[],cur=null,nxt=null,running=false,paused=false,planning=false,skipping=false,hist=[],R={z:[0,1],e:[0,1]};
+const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const RM=matchMedia('(prefers-reduced-motion:reduce)').matches;
+let tt;const toast=m=>{const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),2600)};
+const status=m=>{$('st').textContent=m;toast(m)};
+let AC,mst,an,fd=new Uint8Array(128),aud,lib=[],cur=null,nxt=null,running=false,paused=false,planning=false,skipping=false,hist=[],R={z:[0,1],e:[0,1]};
 
-/* audio context routed through an <audio> element so it keeps playing with the screen locked */
 function ctx(){
-  if(!AC){AC=new(window.AudioContext||window.webkitAudioContext)();mst=AC.createGain();const d=AC.createMediaStreamDestination();mst.connect(d);aud=$('aud');aud.srcObject=d.stream}
+  if(!AC){AC=new(window.AudioContext||window.webkitAudioContext)();mst=AC.createGain();an=AC.createAnalyser();an.fftSize=256;an.smoothingTimeConstant=.8;mst.connect(an);const d=AC.createMediaStreamDestination();mst.connect(d);aud=$('aud');aud.srcObject=d.stream}
   AC.resume();aud.play().catch(()=>{});return AC;
 }
 
-/* ---------- storage (IndexedDB) ---------- */
+/* ---------- storage ---------- */
 const DB=new Promise((res,rej)=>{try{const r=indexedDB.open('autodj',1);r.onupgradeneeded=()=>r.result.createObjectStore('t',{keyPath:'id'});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}catch(e){rej(e)}});
 const tx=async(m,f)=>{const d=await DB;return new Promise((res,rej)=>{const t=d.transaction('t',m),q=f(t.objectStore('t'));t.oncomplete=()=>res(q&&q.result);t.onerror=()=>rej(t.error)})};
 const dbAll=()=>tx('readonly',s=>s.getAll()),dbPut=o=>tx('readwrite',s=>s.put(o)),dbClear=()=>tx('readwrite',s=>s.clear());
 
-/* ---------- analysis: BPM, intro length, sound fingerprint ---------- */
+/* ---------- taste memory: learns from loves, skips and what you let play ---------- */
+const blank=()=>({tr:{},ar:{},sw:0,sb:0,sz:0,se:0,love:0,skip:0});
+let T;try{T=Object.assign(blank(),JSON.parse(localStorage.getItem('adj_taste')||'{}'))}catch(e){T=blank()}
+const saveT=()=>{try{localStorage.setItem('adj_taste',JSON.stringify(T))}catch(e){}};
+const cl=(v,a,b)=>Math.max(a,Math.min(b,v));
+const artistOf=t=>t.artist||t.name;
+function learn(t,d){
+  if(!t||!d)return;
+  T.tr[t.id]=(T.tr[t.id]||0)+d;const a=artistOf(t);T.ar[a]=(T.ar[a]||0)+d;
+  if(d>0&&t.bpm&&t.zcr!=null){T.sw+=d;T.sb+=t.bpm*d;T.sz+=t.zcr*d;T.se+=Math.log(t.en+1e-6)*d}
+  if(d>=3)T.love++;if(d<0)T.skip++;saveT();
+}
+function affinity(t){
+  let a=cl((T.tr[t.id]||0)*.3,-1.5,1.5)+cl((T.ar[artistOf(t)]||0)*.25,-1,1.5);
+  if(T.sw>2&&t.zcr!=null){const nz=(v,[x,y])=>y>x?(v-x)/(y-x):0;
+    a-=.3*(Math.abs(nz(t.zcr,R.z)-nz(T.sz/T.sw,R.z))+Math.abs(nz(Math.log(t.en+1e-6),R.e)-nz(T.se/T.sw,R.e)))}
+  return a;
+}
+function renderTaste(){
+  const conf=Math.min(100,Math.round(T.sw*12));$('conf').textContent=conf+'%';
+  const top=Object.entries(T.ar).filter(e=>e[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,4);
+  const fav=T.sw>0?Math.round(T.sb/T.sw):null,mx=top.length?top[0][1]:1;
+  $('confT').textContent=conf<15?'Love songs with a swipe right. Skip with a swipe left. Your DJ learns from both, and from what you let play.':`Your DJ knows you ${conf}%. ${T.love} loved, ${T.skip} skipped${fav?`. Your sweet spot is around ${fav} BPM.`:'.'}`;
+  $('tb').innerHTML=(top.length?top.map(([n,v])=>`<div class="tb"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(n)}</span><i><b data-w="${Math.round(v/mx*100)}"></b></i><small>${v.toFixed(0)}</small></div>`).join(''):'<small class="n">Nothing yet. Your favorites will appear here.</small>')+(fav?`<div class="tb"><span>Tempo</span><i><b data-w="${cl((fav-70)/110*100,6,100)}"></b></i><small>${fav}</small></div>`:'');
+  requestAnimationFrame(()=>requestAnimationFrame(()=>$('tb').querySelectorAll('b').forEach(b=>b.style.width=b.dataset.w+'%')));
+}
+
+/* ---------- analysis ---------- */
 function analyzeBuf(buf){
   const sr=buf.sampleRate,n=buf.length,c0=buf.getChannelData(0),c1=buf.numberOfChannels>1?buf.getChannelData(1):c0;
   const hop=Math.round(sr/172),hs=hop/sr,L=Math.floor(n/hop);
   const rms=new Float32Array(L),low=new Float32Array(L);let lp=0,zc=0,pv=0,sum=0;
   for(let i=0;i<L;i++){let e=0,l=0;for(let j=i*hop,k=j+hop;j<k;j++){const x=(c0[j]+c1[j])*.5;e+=x*x;lp+=.1*(x-lp);l+=lp*lp;if((x>0)!==(pv>0))zc++;pv=x}rms[i]=Math.sqrt(e/hop);low[i]=Math.sqrt(l/hop);sum+=rms[i]}
   const mean=sum/L,P=new Float64Array(L+1);for(let i=0;i<L;i++)P[i+1]=P[i]+rms[i];
-  /* intro: first moment where a 1.5 s window reaches 30% of the song's average loudness */
   const w=Math.round(1.5/hs),maxI=Math.min(L-w,Math.round(40/hs));let ii=0;
   for(let i=0;i<maxI;i++){if((P[i+w]-P[i])/w>=.3*mean){ii=i;break}}
   let intro=Math.max(0,ii*hs-.3);if(intro<1.5)intro=0;
-  /* BPM: autocorrelation of the bass onset envelope */
   const a=Math.min(Math.round(intro/hs),Math.max(0,L-2000)),e2=Math.min(L,a+Math.round(75/hs)),m=e2-a,o=new Float32Array(m);
   for(let i=1;i<m;i++)o[i]=Math.max(0,low[a+i]-low[a+i-1]);
   const ac=lag=>{const f=Math.floor(lag),fr=lag-f;let s=0;for(let i=0;i<m-f-2;i++)s+=o[i]*(o[i+f]*(1-fr)+o[i+f+1]*fr);return s};
@@ -103,17 +158,16 @@ async function dec(t){
   return buf;
 }
 
-/* ---------- library UI ---------- */
+/* ---------- library ---------- */
 function range(){
   const k=lib.filter(t=>t.zcr!=null);if(!k.length)return;
   const z=k.map(t=>t.zcr),e=k.map(t=>Math.log(t.en+1e-6));
   R={z:[Math.min(...z),Math.max(...z)],e:[Math.min(...e),Math.max(...e)]};
 }
 function render(){
-  $('list').innerHTML=lib.map((t,i)=>`<li data-i="${i}" class="${cur&&cur.t===t?'on':''}"><span></span><small>${t.bpm?t.bpm.toFixed(0)+' BPM':'? BPM'}${t.intro?' · intro '+t.intro.toFixed(0)+'s':''}${t.url?' · online':''}</small></li>`).join('');
-  [...$('list').children].forEach((li,i)=>li.firstChild.textContent=lib[i].name);
+  $('list').innerHTML=lib.map((t,i)=>`<li data-i="${i}" class="${cur&&cur.t===t?'on':''}"><span>${esc(t.name)}</span><small>${(T.tr[t.id]||0)>=3?'♥ ':''}${t.bpm?t.bpm.toFixed(0)+' BPM':''}</small></li>`).join('');
 }
-$('list').onclick=e=>{const li=e.target.closest('li');if(li)startSeed(lib[+li.dataset.i])};
+$('list').onclick=e=>{const li=e.target.closest('li');if(li){close();startSeed(lib[+li.dataset.i]);learn(lib[+li.dataset.i],1)}};
 $('file').onchange=async e=>{
   const fs=[...e.target.files];ctx();let n=0;
   for(const f of fs){
@@ -132,26 +186,27 @@ $('find').onclick=async()=>{
     const j=await(await fetch(u)).json();
     const items=(j.data||[]).filter(x=>x.duration>45&&(!x.access||x.access.stream!==false)).slice(0,30);
     if(!items.length)return status('No songs found. Try another word or genre.');
-    items.forEach(x=>{const id='au'+x.id;if(lib.some(t=>t.id===id))return;lib.push({id,name:x.title+' · '+((x.user&&x.user.name)||''),url:`${A}/tracks/${x.id}/stream?${ap}`,bpm:x.bpm||null,dur:x.duration,intro:0,zcr:null,en:null})});
-    range();render();status(`Added ${items.length} online songs. Tap one, or press Start Auto DJ.`);
+    items.forEach(x=>{const id='au'+x.id;if(lib.some(t=>t.id===id))return;lib.push({id,name:x.title+' · '+((x.user&&x.user.name)||''),artist:(x.user&&x.user.name)||null,genre:x.genre||null,url:`${A}/tracks/${x.id}/stream?${ap}`,bpm:x.bpm||null,dur:x.duration,intro:0,zcr:null,en:null})});
+    range();render();status(`Added ${items.length} online songs. Press start.`);
   }catch(e){status('Online search failed: '+e.message)}
 };
 $('clear').onclick=()=>{if(!confirm('Remove all songs from the library?'))return;stopAll();lib=[];dbClear().catch(()=>{});render();status('Library cleared.')};
+$('reset').onclick=()=>{if(!confirm('Forget everything your DJ has learned about you?'))return;T=blank();saveT();renderTaste();toast('Taste reset')};
 
-/* ---------- smart selection ---------- */
+/* ---------- smart selection (tempo + sound + what you love) ---------- */
 function fit(t,eff){let best=9,mult=1;const b=t.bpm||eff;for(const m of[1,2,.5]){const d=Math.abs(b*m/eff-1);if(d<best){best=d;mult=m}}return{best,mult}}
 function pick(c,eff){
   let pool=lib.filter(t=>t!==c&&!hist.includes(t.id));if(!pool.length)pool=lib.filter(t=>t!==c);if(!pool.length)pool=lib.slice();
   const nz=(v,[a,b])=>b>a?(v-a)/(b-a):0,le=t=>Math.log(t.en+1e-6);
   const sc=pool.map(t=>{
     const{best}=fit(t,eff),known=t.zcr!=null&&c.zcr!=null;
-    const d=best*10+(t.bpm?0:1.5)+(known?Math.abs(nz(t.zcr,R.z)-nz(c.zcr,R.z))+.7*Math.abs(nz(le(t),R.e)-nz(le(c),R.e)):.5)+(best>.1?5:0);
+    const d=best*10+(t.bpm?0:1.5)+(known?Math.abs(nz(t.zcr,R.z)-nz(c.zcr,R.z))+.7*Math.abs(nz(le(t),R.e)-nz(le(c),R.e)):.5)+(best>.1?5:0)-1.2*affinity(t);
     return{t,d};
   }).sort((a,b)=>a.d-b.d);
   const top=sc.slice(0,3);return top[Math.random()*top.length|0];
 }
 
-/* ---------- playback engine (scheduled on the audio clock, so it survives a locked screen) ---------- */
+/* ---------- playback engine (audio-clock scheduled) ---------- */
 const clampR=r=>Math.max(.9,Math.min(1.1,r));
 function curve(){const n=32,up=new Float32Array(n),dn=new Float32Array(n);for(let i=0;i<n;i++){const x=i/(n-1)*Math.PI/2;up[i]=Math.sin(x);dn[i]=Math.cos(x)}return{up,dn}}
 function mk(buf,rate,off,when,g0){
@@ -163,9 +218,10 @@ function mk(buf,rate,off,when,g0){
 function seg(t,off,f){
   const av=t.dur-off,m=$('mode').value;
   let s=m==='half'?av/2:m==='full'?av:Math.min(+$('sec').value,av);
+  if((T.tr[t.id]||0)>=3)s=av;
   return Math.max(Math.min(s,av),Math.min(av,2*f*1.2+4));
 }
-async function launch(t,ref,mult0,fin){
+async function launch(t,ref,fin){
   const buf=await dec(t),mult=ref?fit(t,ref).mult:1,f=+$('fade').value,off=$('intro').checked?t.intro:0;
   const rate=ref&&$('tempo').checked?clampR(ref/(t.bpm*mult)):1,when=AC.currentTime+.1,d=mk(buf,rate,off,when,1);
   if(fin){d.k.gain.value=0;d.k.gain.setValueCurveAtTime(curve().up,when,fin)}
@@ -187,42 +243,116 @@ async function planNext(){
   }catch(e){status('Could not prepare the next song: '+e.message)}
   finally{planning=false}
 }
-setInterval(()=>{if(!running||paused||!cur||!nxt||AC.currentTime<nxt.start)return;cur=nxt;nxt=null;note();planNext()},300);
-setInterval(()=>{if(!running||!cur)return;$('prog').style.width=Math.max(0,Math.min(100,(AC.currentTime-cur.start)/(cur.segLen/cur.rate)*100))+'%'},500);
+setInterval(()=>{if(!running||paused||!cur||!nxt||AC.currentTime<nxt.start)return;learn(cur.t,.6);cur=nxt;nxt=null;note();planNext()},300);
+setInterval(()=>{if(!running||!cur)return;$('prog').style.width=cl((AC.currentTime-cur.start)/(cur.segLen/cur.rate)*100,0,100)+'%'},400);
 
 function note(){
   const t=cur.t;hist.push(t.id);hist=hist.slice(-6);
-  $('now').textContent=t.name;
-  $('sub').textContent=`${t.bpm.toFixed(0)} BPM, playing at ${cur.eff.toFixed(0)}${cur.off?' · skipped '+cur.off.toFixed(0)+'s intro':''}`;
-  render();
+  const n=$('now');n.textContent=t.name;
+  $('sub').textContent=`${t.bpm.toFixed(0)} BPM${t.genre?' · '+t.genre:''}${cur.off?' · skipped a '+cur.off.toFixed(0)+'s intro':''}`;
+  tH=cl(285-(cur.eff-80)/80*255,10,290);
+  if(!RM)n.animate([{opacity:0,filter:'blur(18px)',transform:'scale(1.12)'},{opacity:1,filter:'blur(0)',transform:'none'}],{duration:700,easing:'cubic-bezier(.2,1,.3,1)'});
+  $('go').classList.add('off');render();renderTaste();
   if('mediaSession' in navigator){
     navigator.mediaSession.metadata=new MediaMetadata({title:t.name,artist:'Auto DJ · '+cur.eff.toFixed(0)+' BPM'});
     navigator.mediaSession.setActionHandler('play',togglePause);navigator.mediaSession.setActionHandler('pause',togglePause);navigator.mediaSession.setActionHandler('nexttrack',skipNow);
   }
 }
-function stopAll(){[cur,nxt].forEach(d=>{if(d){try{d.s.stop()}catch(e){}d.g.disconnect()}});cur=nxt=null;running=false;$('now').textContent='Stopped'}
+function stopAll(){[cur,nxt].forEach(d=>{if(d){try{d.s.stop()}catch(e){}d.g.disconnect()}});cur=nxt=null;running=false;$('now').textContent='Stopped';$('go').classList.remove('off')}
 function startSeed(t){
   if(!t)return;ctx();stopAll();hist=[];paused=false;
-  launch(t,null,1,0).catch(e=>status('Could not play: '+e.message));
+  launch(t,null,0).catch(e=>status('Could not play: '+e.message));
 }
-$('start').onclick=()=>{
-  if(!lib.length)return alert('Add some songs first.');
-  const rand=lib[Math.random()*lib.length|0];startSeed(rand);
+$('go').onclick=()=>{
+  if(!lib.length){open('lib');return toast('Add or find a few songs first')}
+  const ranked=[...lib].sort((a,b)=>affinity(b)-affinity(a));
+  startSeed(T.sw>2?ranked[Math.random()*Math.min(3,ranked.length)|0]:lib[Math.random()*lib.length|0]);
 };
 async function skipNow(){
   if(!running||skipping||!cur)return;skipping=true;
   try{
-    const now=AC.currentTime,dn=curve().dn,prev=cur,{t}=pick(prev.t,prev.eff);
+    const now=AC.currentTime,dn=curve().dn,prev=cur,frac=(now-prev.start)/(prev.segLen/prev.rate);
+    learn(prev.t,frac<.35?-1:.2);
+    const{t}=pick(prev.t,prev.eff);
     [cur,nxt].forEach(d=>{if(!d)return;if(d.start>now){d.s.stop(0);d.g.disconnect()}else{d.k.gain.setValueCurveAtTime(dn,now,1.5);d.s.stop(now+1.6)}});
-    await launch(t,prev.eff,1,1.5);
+    await launch(t,prev.eff,1.5);
   }catch(e){status('Skip failed: '+e.message)}finally{skipping=false}
 }
-$('skip').onclick=skipNow;
-function togglePause(){if(!AC||!running)return;paused=!paused;paused?AC.suspend():AC.resume();$('pp').textContent=paused?'▶':'⏸'}
-$('pp').onclick=togglePause;
+function togglePause(){if(!AC||!running)return;paused=!paused;paused?AC.suspend():AC.resume();toast(paused?'Paused':'Playing')}
+function love(){
+  if(!running||!cur)return toast('Start the music first');
+  learn(cur.t,3);burst(innerWidth/2,innerHeight*.42,36);toast('Loved. This song will play in full, and you will hear more like it.');render();renderTaste();
+  if(navigator.vibrate)navigator.vibrate(18);
+}
 
-/* load saved library */
-dbAll().then(a=>{lib=(a||[]).sort((x,y)=>x.name.localeCompare(y.name));if(lib.length){range();render();status('Loaded '+lib.length+' saved songs.')}}).catch(()=>{});
+/* ---------- sheets ---------- */
+let openS=null;
+function open(id){close();openS=$(id);openS.classList.add('on');$('veil').classList.add('on');if(id==='you')renderTaste()}
+function close(){if(openS)openS.classList.remove('on');openS=null;$('veil').classList.remove('on')}
+$('veil').onclick=close;$('cLib').onclick=()=>open('lib');$('cYou').onclick=()=>open('you');
+document.querySelectorAll('.grab').forEach(g=>g.onclick=close);
+addEventListener('keydown',e=>{
+  if(e.target.matches('input,select'))return;
+  if(e.key==='Escape')close();else if(e.key===' '){e.preventDefault();togglePause()}
+  else if(e.key==='ArrowRight')love();else if(e.key==='ArrowLeft')skipNow();
+  else if(e.key==='ArrowUp')open('lib');else if(e.key==='ArrowDown')open('you');
+});
+
+/* ---------- gestures: drag the song, it follows your finger and springs ---------- */
+const stage=$('stage'),card=$('card');let g=null,DX=0,lastTap=0,hintOff=false;
+const hideHint=()=>{if(!hintOff){hintOff=true;$('hint').style.opacity=0}};
+stage.onpointerdown=e=>{if(openS)return;g={x:e.clientX,y:e.clientY,dx:0,dy:0,t:Date.now()};stage.setPointerCapture(e.pointerId);card.style.transition='none'};
+stage.onpointermove=e=>{
+  if(!g)return;g.dx=e.clientX-g.x;g.dy=e.clientY-g.y;
+  if(Math.abs(g.dx)>Math.abs(g.dy)){
+    DX=g.dx;if(!RM)card.style.transform=`translateX(${g.dx*.6}px) rotate(${g.dx/28}deg)`;
+    $('cR').style.opacity=cl(g.dx/110,0,1);$('cL').style.opacity=cl(-g.dx/110,0,1);
+  }
+};
+stage.onpointerup=()=>{
+  if(!g)return;const{dx,dy,t}=g;g=null;
+  card.style.transition='transform .6s cubic-bezier(.2,1.5,.4,1)';card.style.transform='';DX=0;
+  $('cR').style.opacity=$('cL').style.opacity=0;
+  if(Math.abs(dx)>90&&Math.abs(dx)>Math.abs(dy)){hideHint();dx>0?love():skipNow()}
+  else if(dy<-70){hideHint();open('lib')}
+  else if(dy>70){hideHint();open('you')}
+  else if(Math.abs(dx)<10&&Math.abs(dy)<10&&Date.now()-t<350){
+    if(Date.now()-lastTap<320){lastTap=0;love()}else{lastTap=Date.now();setTimeout(()=>{if(lastTap&&Date.now()-lastTap>=300){lastTap=0;togglePause()}},330)}
+  }
+};
+stage.onpointercancel=()=>{g=null;card.style.transform='';DX=0};
+
+/* ---------- living background: reacts to the bass, hue follows the tempo ---------- */
+const cv=$('cv'),x=cv.getContext('2d');let W,H_,tH=280,Hh=280,pulseV=0,P=[];
+function size(){const d=devicePixelRatio||1;W=innerWidth;H_=innerHeight;cv.width=W*d;cv.height=H_*d;x.setTransform(d,0,0,d,0,0)}
+addEventListener('resize',size);size();
+function burst(px,py,n){if(RM)return;for(let i=0;i<n;i++){const a=Math.random()*6.28,s=2+Math.random()*7;P.push({x:px,y:py,vx:Math.cos(a)*s,vy:Math.sin(a)*s-2,l:1,r:2+Math.random()*4})}}
+function draw(){
+  requestAnimationFrame(draw);
+  Hh+=(tH-Hh)*.025;document.documentElement.style.setProperty('--h',Hh.toFixed(1));
+  let b=0;if(an&&!paused){an.getByteFrequencyData(fd);for(let i=0;i<6;i++)b+=fd[i];b/=1530}else if(!an||!running)fd.fill(0);
+  pulseV+=(b-pulseV)*.3;
+  const cx=W/2+DX*.25,cy=H_*.42,m=Math.min(W,H_)*(1+pulseV*.04);
+  const gr=x.createRadialGradient(cx,cy,0,cx,cy,m*1.1);
+  gr.addColorStop(0,`hsl(${Hh} 85% ${16+pulseV*26}%)`);gr.addColorStop(.55,`hsl(${Hh+45} 70% 8%)`);gr.addColorStop(1,'#05020a');
+  x.fillStyle=gr;x.fillRect(0,0,W,H_);
+  const N=72,r0=m*(.2+pulseV*.06),t=performance.now()/1000;
+  x.lineCap='round';x.lineWidth=Math.max(2,m*.006);
+  for(let i=0;i<N;i++){
+    const k=i<N/2?i:N-1-i,v=fd[k+1]/255,a=i/N*6.2832-1.5708+(RM?0:t*.08),len=v*m*.26+3;
+    x.strokeStyle=`hsl(${Hh+k*3.5} 92% ${58+v*18}% / ${.35+v*.65})`;
+    x.beginPath();x.moveTo(cx+Math.cos(a)*r0,cy+Math.sin(a)*r0);x.lineTo(cx+Math.cos(a)*(r0+len),cy+Math.sin(a)*(r0+len));x.stroke();
+  }
+  const og=x.createRadialGradient(cx,cy,0,cx,cy,r0);
+  og.addColorStop(0,`hsl(${Hh+30} 95% ${50+pulseV*25}% / .55)`);og.addColorStop(1,`hsl(${Hh} 90% 40% / 0)`);
+  x.fillStyle=og;x.beginPath();x.arc(cx,cy,r0,0,6.2832);x.fill();
+  for(let i=P.length-1;i>=0;i--){const p=P[i];p.x+=p.vx;p.y+=p.vy;p.vy+=.18;p.l-=.018;if(p.l<=0){P.splice(i,1);continue}
+    x.fillStyle=`hsl(${Hh+i*7} 95% 70% / ${p.l})`;x.beginPath();x.arc(p.x,p.y,p.r*p.l,0,6.2832);x.fill()}
+}
+draw();
+
+dbAll().then(a=>{lib=(a||[]).sort((x,y)=>x.name.localeCompare(y.name));if(lib.length){range();render();$('sub').textContent=`${lib.length} songs ready`}}).catch(()=>{});
+renderTaste();
 </script>
 </body>
 </html>
