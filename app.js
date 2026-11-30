@@ -289,7 +289,7 @@ function hardStart(at){
   setTimeout(()=>{if(running&&!fading&&!pre)warmNext()},2500);
 }
 function limitFor(d,s,i){
-  if(!djOn)return d;
+  if(!djOn)return d; // Plain player mode: play the whole song
   if(loved[deckVid[i]]&&$('lovefull').checked)return d;
   if(xt[i]===Infinity)return d;
   const m=$('mode').value,a=d-s,base=m==='half'?s+a/2:m==='full'?d:s+(+$('sec').value||60);
@@ -511,6 +511,11 @@ $('myList').onclick=()=>{
   radioOn=false; setQueue([...myList]);
   openSheet(null);
 };
+$('bMyList').onclick=()=>{
+  if(!myList.length)return say('My Playlist is empty');
+  radioOn=false; setQueue([...myList]);
+  openSheet(null);
+};
 const vid=u=>(u.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([\w-]{11})/)||[])[1];
 async function playlistItems(id){
   let out=[],tok='';
@@ -554,7 +559,7 @@ $('signin').onclick=()=>{
 };
 
 /* --- EQ & Audio Context --- */
-let AC,mg, eqBass, eqMid, eqTreble, convolver, wetGain, dryGain, stereoPanner;
+let AC,mg, eqBass, eqMid, eqTreble, convolver, wetGain, dryGain;
 function ac(){
   if(!AC){
     AC=new(window.AudioContext||window.webkitAudioContext)();
@@ -745,7 +750,17 @@ $('fnextq').onclick=()=>{const i=Math.round(FL.target);if(i===idx||!queue[i])ret
 $('bAlb').onclick=()=>{const mobile=innerWidth<=900;document.body.classList.toggle(mobile?'showflow':'noflow');$('bAlb').classList.toggle('on',mobile?document.body.classList.contains('showflow'):!document.body.classList.contains('noflow'));setTimeout(layoutDecks,50)};if(innerWidth>900)$('bAlb').classList.add('on');
 
 function openSheet(id){document.querySelectorAll('.sheet').forEach(x=>x.classList.remove('open'));if(id)$(id).classList.add('open')}
-[['bSearch','shFind'],['bPads','shPads'],['bSet','shSet'],['bQ','side']].forEach(([b,s])=>$(b).onclick=()=>{const o=$(s).classList.contains('open');openSheet(o?null:s)});
+[['bSearch','shFind'],['bPads','shPads'],['bSet','shSet'],['bQ','side'],['bMyList','myList']].forEach(([b,s])=>{
+  if(s==='myList'){
+    $(b).onclick=()=>{
+      if(!myList.length)return say('My Playlist is empty');
+      radioOn=false; setQueue([...myList]);
+      openSheet(null);
+    };
+  }else{
+    $(b).onclick=()=>{const o=$(s).classList.contains('open');openSheet(o?null:s)}
+  }
+});
 $('bDJ').onclick=()=>{djOn=!djOn;pre=null;$('bDJ').classList.toggle('on',djOn);$('bDJ').textContent=$('djs').textContent=djOn?'DJ on':'DJ off';busy(djOn?'Auto DJ on: mixes, effects and intro skipping':'Plain player: full songs with a simple crossfade')};
 $('djs').onclick=()=>$('bDJ').click();
 let RES=[];
@@ -783,7 +798,7 @@ function showHome(){
   $('hgo').onclick=()=>{$('home').classList.remove('open');$('sq').value=$('hq').value;openSheet('shFind');if($('sq').value.trim())$('sgo').click()};
   $('hq').onkeydown=e=>{if(e.key==='Enter')$('hgo').click()};
   $('hLiked').onclick=()=>{$('home').classList.remove('open');$('liked').click()};
-  $('hMyList').onclick=()=>{$('home').classList.remove('open');$('myList').click()};
+  $('hMyList').onclick=()=>{$('home').classList.remove('open');$('bMyList').click()};
   $('hSkip').onclick=()=>$('home').classList.remove('open');
   $('home').classList.add('open');
 }
