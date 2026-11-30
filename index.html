@@ -7,6 +7,7 @@
 <meta name="theme-color" content="#07030a">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="vibe.css">
 <title>Auto DJ</title>
 </head>
 <body data-lights="2">
@@ -39,23 +40,22 @@
         <div class="pl2"><span id="tc">0:00</span><div class="bar" id="pbar"><i id="prog"></i><u id="mixmk"></u><b id="knob"></b></div><span id="td">0:00</span></div>
       </div>
       <div id="tools">
-        <button class="ib love" id="bLove" title="Love this song"></button>
-        <button class="ib" id="bSearch" title="Search and radio"></button>
+        <button class="ib love" id="bLove" title="Love this song: it will play in full"></button>
+        <button class="ib" id="bAdd" title="Add to My Playlist" style="font-size:16px;font-weight:400">+</button>
+        <button class="ib" id="bPlus" title="Play 30 seconds longer">+30s</button>
+        <button class="ib" id="bFull" title="Play this whole song">Full</button>
+        <button class="ib" id="radio" title="Radio from this song"></button>
+        <button class="ib" id="mark" title="The song really starts here: remember it"></button>
+        <button class="ib" id="jump" title="Skip 10 seconds"></button>
+        <i class="sep"></i>
+        <button class="ib" id="bMyList" title="My Playlist" style="font-size:14px;font-weight:600">My List</button>
+        <button class="ib" id="bAlb" title="Show or hide the album cards"></button>
         <button class="ib" id="bQ" title="Queue"></button>
+        <button class="ib" id="bSearch" title="Search and radio"></button>
+        <button class="ib" id="bPads" title="Sound effects"></button>
         <button class="ib" id="bSet" title="Settings"></button>
         <button class="ib" id="bHome" title="Start menu"></button>
         <button class="ib on" id="bDJ">DJ on</button>
-
-        <!-- Hidden but kept for JS compatibility -->
-        <button class="ib" id="bAdd" title="Add to My Playlist" style="display:none">+</button>
-        <button class="ib" id="bPlus" title="Play 30 seconds longer" style="display:none">+30s</button>
-        <button class="ib" id="bFull" title="Play this whole song" style="display:none">Full</button>
-        <button class="ib" id="radio" title="Radio from this song" style="display:none"></button>
-        <button class="ib" id="mark" title="Mark intro" style="display:none"></button>
-        <button class="ib" id="jump" title="Skip 10 seconds" style="display:none"></button>
-        <button class="ib" id="bMyList" title="My Playlist" style="display:none">My List</button>
-        <button class="ib" id="bAlb" title="Album cards" style="display:none"></button>
-        <button class="ib" id="bPads" title="Sound effects" style="display:none"></button>
       </div>
     </footer>
   </main>
@@ -138,6 +138,7 @@
 </div>
 
 <script src="app.js"></script>
+<script src="vibe.js"></script>
 <script src="https://www.youtube.com/iframe_api"></script>
 <script src="https://accounts.google.com/gsi/client" async></script>
 </body>
