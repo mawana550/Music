@@ -99,7 +99,7 @@ window.onYouTubeIframeAPIReady=()=>{
 };
 const vol=(i,v)=>{try{P[i].setVolume(Math.round(v))}catch(e){}};
 const op=(i,v)=>{$(i?'dB':'dA').style.opacity=v};
-const thumb=id=>'https://i.ytimg.com/vi/'+id+'/hqdefault.jpg';
+const LITEQ=matchMedia('(pointer:coarse)').matches||innerWidth<=900;const thumb=id=>'https://i.ytimg.com/vi/'+id+(LITEQ?'/mqdefault.jpg':'/hqdefault.jpg');
 
 let primed=[false,false];
 function primeDeck(i){
@@ -225,7 +225,7 @@ function setNow(t){
 }
 
 function render(){
-  $('list').innerHTML=queue.map((t,i)=>`<li class="${i===idx?'on':''}" data-i="${i}"><img src="${thumb(t.id)}" alt=""><span>${esc(t.title)}</span><div class="acts">
+  $('list').innerHTML=queue.map((t,i)=>`<li class="${i===idx?'on':''}" data-i="${i}"><img src="${thumb(t.id)}" alt="" loading="lazy" decoding="async"><span>${esc(t.title)}</span><div class="acts">
     <button data-r="${i}" title="Radio">${ICON.radio}</button>
     <button data-n="${i}" title="Play Next">↑</button>
     <button data-u="${i}" title="Move Up">˄</button>
