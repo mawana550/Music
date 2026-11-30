@@ -56,3 +56,22 @@ body.more #vMore{background:rgba(255,255,255,.28)}
   #dock:hover{transform:perspective(1500px) rotateX(2deg)}
   #box .inner{box-shadow:0 30px 60px -24px rgba(0,0,0,.85)}
 }
+
+/* ---------- queue: bigger names and pictures (beats the 13px in style.css) ---------- */
+@media(min-width:901px){
+  #side{transform:rotateY(9deg)}
+  #list li span{font-size:18px;font-weight:600;line-height:1.25}
+  #list li img{width:72px;height:72px;border-radius:12px}
+  #list li{padding:9px 10px;gap:14px}
+  #list li button{padding:8px 9px}
+  #list li button svg{width:20px;height:20px}
+  #side h3{font-size:15px}
+}
+
+/* ---------- light mode (phones and weak devices): far less memory and GPU work ---------- */
+body.lite #amb .b,body.lite .beam,body.lite .halo,body.lite .ring,body.lite .eq,body.lite #pbg{display:none!important}
+body.lite *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;animation:none!important}
+body.lite .glass,body.lite .sheet{background:rgba(20,8,16,.94)}
+body.lite #box,body.lite #box .inner,body.lite #dock,body.lite #fstage>*{box-shadow:none!important;filter:none!important}
+body.lite #dock{transform:none!important}
+body.lite #flow::before{display:none}
