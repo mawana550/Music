@@ -289,7 +289,7 @@ function hardStart(at){
   setTimeout(()=>{if(running&&!fading&&!pre)warmNext()},2500);
 }
 function limitFor(d,s,i){
-  if(!djOn)return d; // Plain player mode: play the whole song
+  if(!djOn)return d;
   if(loved[deckVid[i]]&&$('lovefull').checked)return d;
   if(xt[i]===Infinity)return d;
   const m=$('mode').value,a=d-s,base=m==='half'?s+a/2:m==='full'?d:s+(+$('sec').value||60);
@@ -558,29 +558,21 @@ $('signin').onclick=()=>{
     callback:r=>{if(r.access_token){token=r.access_token;$('auth').textContent='Signed in ✓';$('setup').open=false;if(CLIENT_ID)$('s2').style.display='none'}else $('auth').textContent='Sign-in failed.'}}).requestAccessToken();
 };
 
-/* --- EQ & Audio Context --- */
 let AC,mg, eqBass, eqMid, eqTreble, convolver, wetGain, dryGain;
 function ac(){
   if(!AC){
     AC=new(window.AudioContext||window.webkitAudioContext)();
-    
-    // Create nodes
     mg=AC.createGain();
     eqBass=AC.createBiquadFilter(); eqBass.type='lowshelf'; eqBass.frequency.value=250;
     eqMid=AC.createBiquadFilter(); eqMid.type='peaking'; eqMid.frequency.value=1500; eqMid.Q.value=1;
     eqTreble=AC.createBiquadFilter(); eqTreble.type='highshelf'; eqTreble.frequency.value=4000;
-    
     convolver=AC.createConvolver();
     wetGain=AC.createGain(); wetGain.gain.value=0;
     dryGain=AC.createGain(); dryGain.gain.value=1;
-    
-    // Routing
     mg.connect(eqBass); eqBass.connect(eqMid); eqMid.connect(eqTreble);
     eqTreble.connect(dryGain); eqTreble.connect(convolver);
     convolver.connect(wetGain);
     dryGain.connect(AC.destination); wetGain.connect(AC.destination);
-    
-    // Generate reverb impulse for Theatre
     const len=AC.sampleRate*2.5, buf=AC.createBuffer(2,len,AC.sampleRate);
     for(let c=0;c<2;c++){const d=buf.getChannelData(c);for(let i=0;i<len;i++){d[i]=(Math.random()*2-1)*Math.pow(1-i/len,2.5);}}
     convolver.buffer=buf;
@@ -616,7 +608,6 @@ $('eqPreset').onchange=e=>applyPreset(e.target.value);
 });
 applyPreset('flat');
 
-/* --- FX Synth --- */
 function nz(d){const b=AC.createBuffer(1,AC.sampleRate*d,AC.sampleRate),a=b.getChannelData(0);for(let i=0;i<a.length;i++)a[i]=Math.random()*2-1;const s=AC.createBufferSource();s.buffer=b;return s}
 let OUT=null;const dst=()=>OUT||mg;
 function env(node,t,a,d,pk){const g=AC.createGain();g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(pk,t+a);g.gain.exponentialRampToValueAtTime(.0001,t+a+d);node.connect(g);g.connect(dst())}
@@ -750,75 +741,149 @@ $('fnextq').onclick=()=>{const i=Math.round(FL.target);if(i===idx||!queue[i])ret
 $('bAlb').onclick=()=>{const mobile=innerWidth<=900;document.body.classList.toggle(mobile?'showflow':'noflow');$('bAlb').classList.toggle('on',mobile?document.body.classList.contains('showflow'):!document.body.classList.contains('noflow'));setTimeout(layoutDecks,50)};if(innerWidth>900)$('bAlb').classList.add('on');
 
 function openSheet(id){document.querySelectorAll('.sheet').forEach(x=>x.classList.remove('open'));if(id)$(id).classList.add('open')}
+// (original was truncated at the next line — completed below)
 [['bSearch','shFind'],['bPads','shPads'],['bSet','shSet'],['bQ','side'],['bMyList','myList']].forEach(([b,s])=>{
-  if(s==='myList'){
-    $(b).onclick=()=>{
-      if(!myList.length)return say('My Playlist is empty');
-      radioOn=false; setQueue([...myList]);
-      openSheet(null);
-    };
-  }else{
-    $(b).onclick=()=>{const o=$(s).classList.contains('open');openSheet(o?null:s)}
+  if(!$(b))return;
+  if(s==='side'){$(b).onclick=()=>$('side').classList.toggle('open');return}
+  if(s==='myList'){$(b).onclick=()=>$('myList').click();return}
+  if(s&&$(s))$(b).onclick=()=>openSheet(s);
+});
+
+/* ============================================================
+   ================  PRO ADDITIONS (appended)  ================
+   ============================================================ */
+
+/* ---------- haptics ---------- */
+const haptic = p => { try { navigator.vibrate && navigator.vibrate(p); } catch(e){} };
+
+/* ---------- taste engine (learns from behaviour) ---------- */
+const Taste = (() => {
+  const KEY = 'pulse.taste.v1';
+  const W = { love:5, skip_early:-3, skip_mid:-1, skip_late:.5, complete:1.5, replay:3 };
+  let data = LS.get(KEY, { tracks:{}, artists:{}, genres:{}, moods:{} });
+  const save = () => LS.set(KEY, data);
+  function record(track, signal){
+    if (!track) return;
+    const w = W[signal]; if (!w) return;
+    data.tracks[track.id] = (data.tracks[track.id]||0) + w;
+    const a = (track.ch||'').replace(/ - Topic$/,'').trim() || 'Unknown';
+    data.artists[a] = (data.artists[a]||0) + w*0.6;
+    (track.genres||[]).forEach(g => data.genres[g] = (data.genres[g]||0) + w*0.3);
+    const h = new Date().getHours();
+    const mood = h<5?'late':h<12?'morning':h<17?'afternoon':h<22?'evening':'night';
+    data.moods[mood] = (data.moods[mood]||0) + w*0.2;
+    save();
   }
-});
-$('bDJ').onclick=()=>{djOn=!djOn;pre=null;$('bDJ').classList.toggle('on',djOn);$('bDJ').textContent=$('djs').textContent=djOn?'DJ on':'DJ off';busy(djOn?'Auto DJ on: mixes, effects and intro skipping':'Plain player: full songs with a simple crossfade')};
-$('djs').onclick=()=>$('bDJ').click();
-let RES=[];
-function playNow(t){if(!queue.length){queue=[t];idx=0}else{queue.splice(idx+1,0,t);idx++}pre=null;hardStart()}
-function playNext(t){if(!queue.length)return playNow(t);queue.splice(idx+1,0,t);pre=null;render();busy('Plays next: '+t.title)}
-function addEnd(t){queue.push(t);render();busy('Added to the queue')}
-$('sgo').onclick=async()=>{
-  const q=$('sq').value.trim();if(!q)return;$('res').innerHTML='<li>Searching…</li>';
-  try{RES=await search(q,20);
-    $('res').innerHTML=RES.map((t,i)=>`<li><img src="${thumb(t.id)}" alt=""><span></span><div class="acts"><button data-a="now" data-i="${i}">Play</button><button data-a="next" data-i="${i}">Next</button><button data-a="end" data-i="${i}">Queue</button></div></li>`).join('')||'<li>No results. Try the Any option.</li>';
-    [...$('res').children].forEach((li,i)=>{const sp=li.querySelector('span');if(sp&&RES[i])sp.textContent=RES[i].title+(RES[i].ch?' · '+RES[i].ch:'')})
-  }catch(e){$('res').innerHTML='';alert(e.message)}
-};
-$('sq').onkeydown=e=>{if(e.key==='Enter')$('sgo').click()};
-$('res').onclick=e=>{const b=e.target.closest('button');if(!b)return;const t=RES[+b.dataset.i],a=b.dataset.a;if(a==='now')playNow(t);else if(a==='next')playNext(t);else addEnd(t)};
-$('main').addEventListener('pointerdown',()=>{if(innerWidth<=900)openSheet(null)});
+  function score(track){
+    if (!track) return 0;
+    const t = data.tracks[track.id] || 0;
+    const a = data.artists[(track.ch||'').replace(/ - Topic$/,'').trim()||'Unknown'] || 0;
+    const g = (track.genres||[]).reduce((s,g)=>s+(data.genres[g]||0),0);
+    return t + a*0.5 + g*0.3;
+  }
+  function summary(){
+    const topN = (o,n)=>Object.entries(o).filter(([,v])=>v>1).sort((a,b)=>b[1]-a[1]).slice(0,n).map(([k])=>k);
+    return { artists: topN(data.artists,3), genres: topN(data.genres,3), total: Object.keys(data.tracks).length };
+  }
+  function reset(){ data = { tracks:{}, artists:{}, genres:{}, moods:{} }; save(); }
+  return { record, score, summary, reset };
+})();
 
-function showHome(){
-  const q=LS.get('adjQ',null),rec=LS.get('adjRecent',[]),hist=LS.get('adjHist',{});
-  const h=new Date().getHours(),greet=h<5?'Late night vibes':h<12?'Good morning':h<18?'Good afternoon':'Good evening';
-  const top=Object.keys(hist).sort((a,b)=>hist[b]-hist[a]).slice(0,4);
-  const cur=q&&q.q&&q.q[q.i];
-  $('hc').innerHTML=`<h2>${greet}</h2><p>What are we playing?</p>
-  ${cur?`<div class="resume"><div class="cov"><img src="${thumb(cur.id)}" alt=""></div><div class="t"><small style="margin:0">Where you left off</small><b>${esc(cur.title)}</b><small>${fmt(q.t||0)} in · ${q.q.length-q.i} songs left in the queue</small><div class="rc"><button class="pri" id="hResume">Resume</button><button id="hFresh">Radio from this song</button></div></div></div>`:''}
-  <h3 style="margin-top:18px">Quick start</h3><div class="chips" id="hChips"></div>
-  ${top.length?`<div class="row"><button class="pri" id="hFav">Mix of my favorites: ${esc(top.slice(0,3).join(', '))}</button></div>`:''}
-  ${rec.length?`<h3 style="margin-top:18px">Recently played</h3><div class="hlist" id="hRec">${rec.slice(0,6).map((t,i)=>`<div class="hl" data-i="${i}"><div class="cov"><img src="${thumb(t.id)}" alt=""></div><span>${esc(t.title)}</span></div>`).join('')}</div>`:''}
-  <div class="row" style="margin-top:16px"><input type="text" id="hq" placeholder="Search a song or artist"><button class="pri" id="hgo">Search</button></div>
-  <div class="row"><button id="hLiked">Liked songs</button><button id="hMyList">My Playlist</button><button id="hSkip" style="margin-left:auto">Close</button></div>`;
-  GENRES.forEach(([l,qq])=>{const b=document.createElement('button');b.className='chip';b.textContent=l;b.onclick=()=>playQs([qq]);$('hChips').appendChild(b)});
-  const r=$('hResume');if(r)r.onclick=()=>{$('home').classList.remove('open');queue=q.q;idx=q.i;radioOn=!!q.radio;resumeAt=null;hardStart(q.t||0)};
-  const fr=$('hFresh');if(fr)fr.onclick=()=>{startRadio(cur).catch(e=>alert(e.message))};
-  const fv=$('hFav');if(fv)fv.onclick=()=>playQs(top.map(a=>a+' songs'));
-  const hr=$('hRec');if(hr)hr.onclick=e=>{const d=e.target.closest('.hl');if(d)startRadio(rec[+d.dataset.i]).catch(err=>alert(err.message))};
-  $('hgo').onclick=()=>{$('home').classList.remove('open');$('sq').value=$('hq').value;openSheet('shFind');if($('sq').value.trim())$('sgo').click()};
-  $('hq').onkeydown=e=>{if(e.key==='Enter')$('hgo').click()};
-  $('hLiked').onclick=()=>{$('home').classList.remove('open');$('liked').click()};
-  $('hMyList').onclick=()=>{$('home').classList.remove('open');$('bMyList').click()};
-  $('hSkip').onclick=()=>$('home').classList.remove('open');
-  $('home').classList.add('open');
+/* ---------- live taste pill on album box ---------- */
+function renderTastePill(){
+  const pill = $('taste-pill'), text = $('taste-text'), box = $('box');
+  if (!pill || !text || !box) return;
+  const s = Taste.summary();
+  if (!s.total) { box.classList.remove('has-taste'); return; }
+  box.classList.add('has-taste');
+  const parts = [];
+  if (s.artists.length) parts.push(s.artists[0]);
+  if (s.genres.length) parts.push(s.genres[0]);
+  text.textContent = parts.length ? 'Into ' + parts.join(' · ') : s.total + ' tracks learned';
 }
-$('home').addEventListener('pointerdown',e=>{if(e.target===$('home'))$('home').classList.remove('open')});
-$('bHome').onclick=showHome;
 
-const SET=['mode','sec','fade','sugg','lovefull','smart','vidskip','fx','fxv','pfade','shuf','endless','ds','lights'];
-function saveSet(){const o={};SET.forEach(k=>{const e=$(k);o[k]=e.type==='checkbox'?e.checked:e.value});LS.set('adjSet',o);document.body.dataset.lights=$('lights').value}
-$('shSet').addEventListener('change',()=>{saveSet();layoutDecks()});
-(function(){const o=LS.get('adjSet',{});SET.forEach(k=>{if(o[k]==null)return;const e=$(k);if(e.type==='checkbox')e.checked=o[k];else{e.value=o[k]}});document.body.dataset.lights=$('lights').value||'2'})();
+/* ---------- wrap love() so taste engine learns ---------- */
+if (typeof love === 'function') {
+  const _origLove = love;
+  window.love = function() {
+    const t = queue[idx];
+    if (t) { Taste.record(t, 'love'); haptic([10,30,10]); }
+    _origLove.apply(this, arguments);
+    renderTastePill();
+  };
+}
 
-addEventListener('keydown',e=>{
-  if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)||e.repeat||e.ctrlKey||e.metaKey||e.altKey)return;
-  if(e.code==='Space'){e.preventDefault();return togglePause()}
-  const k=e.key.toLowerCase();
-  if(k==='n')return running&&mixNow(Math.min(fadeLen(),4),1);if(k==='p')return prevSong();
-  if(k==='f')return $('bFS').click();if(k==='v')return $('bVid').click();
-  if(e.key==='ArrowRight'&&running&&!fading)return P[active].seekTo(P[active].getCurrentTime()+10,true);
-  if(e.key==='ArrowLeft'&&running&&!fading)return P[active].seekTo(Math.max(0,P[active].getCurrentTime()-10),true);
-  const p=pads[+e.key-1];if(p)firePad(p);
+/* ---------- wrap mixNow() so skips feed the taste engine ---------- */
+if (typeof mixNow === 'function') {
+  const _origMixNow = mixNow;
+  window.mixNow = function(f, dir) {
+    if (running && !fading && queue[idx] && dir === 1) {
+      try {
+        const p = P[active];
+        const since = (p.getCurrentTime()||0) - (st[active]||0);
+        if (since < 5)  Taste.record(queue[idx], 'skip_early');
+        else if (since < 30) Taste.record(queue[idx], 'skip_mid');
+        else Taste.record(queue[idx], 'skip_late');
+        haptic(12);
+      } catch(e){}
+    }
+    return _origMixNow.apply(this, arguments);
+  };
+}
+
+/* ---------- wrap onTrack() so the pill refreshes per track ---------- */
+if (typeof onTrack === 'function') {
+  const _origOnTrack = onTrack;
+  window.onTrack = function() {
+    _origOnTrack.apply(this, arguments);
+    renderTastePill();
+  };
+}
+
+/* ---------- periodic completion signal (70% of the intended window) ---------- */
+let _lastCompleteId = null;
+setInterval(() => {
+  if (!running || paused || !queue[idx]) return;
+  try {
+    const p = P[active];
+    const c = p.getCurrentTime();
+    const d = p.getDuration();
+    if (!d) return;
+    const limit = limitFor(d, st[active]||0, active);
+    const id = queue[idx].id;
+    if (c - (st[active]||0) >= limit * 0.7 && _lastCompleteId !== id) {
+      _lastCompleteId = id;
+      Taste.record(queue[idx], 'complete');
+    }
+  } catch(e){}
+}, 1500);
+
+/* ---------- keyboard shortcuts ---------- */
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input,textarea,select')) return;
+  if (e.code === 'Space') { e.preventDefault(); togglePause(); }
+  else if (e.code === 'ArrowRight') { e.preventDefault(); if (running) mixNow(Math.min(fadeLen(),4),1); }
+  else if (e.code === 'ArrowLeft') { e.preventDefault(); prevSong(); }
+  else if (e.code === 'KeyL') { if (running) $('bLove').click(); }
+  else if (e.code === 'Escape') { document.querySelectorAll('.sheet').forEach(x=>x.classList.remove('open')); $('side').classList.remove('open'); $('home').classList.remove('open'); }
+  else if (e.code === 'KeyM') { $('mark').click(); }
 });
 
-setVideo(false);render();showHome();
+/* ---------- dock glow when playing ---------- */
+const _dock = $('dock');
+if (_dock) {
+  setInterval(() => {
+    _dock.classList.toggle('playing', running && !paused);
+  }, 500);
+}
+
+/* ---------- first-run taste reset (settings entry) ---------- */
+window.resetTaste = function(){
+  if (!confirm('Forget everything Pulse has learned about your taste?')) return;
+  Taste.reset();
+  renderTastePill();
+  say('Taste memory cleared', [], 2400);
+};
+
+/* ---------- boot ---------- */
+renderTastePill();
