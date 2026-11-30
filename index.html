@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="theme-color" content="#07030a">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<title>Auto DJ</title>
+</head>
+<body data-lights="2">
+<div id="amb"><i class="b b1"></i><i class="b b2"></i><i class="b b3"></i><i class="beam l"></i><i class="beam r"></i></div>
+
+<div id="app">
+  <div id="sidew"><aside class="glass" id="side"><button class="x"></button><h3>Up next</h3><ul id="list"></ul></aside></div>
+
+  <main id="main">
+    <section id="box">
+      <div class="halo"><i></i></div><div class="ring"><i></i></div>
+      <div class="inner">
+        <img id="pbg" alt="">
+        <div class="vwrap"><div id="dA"><div id="pA"></div></div><div id="dB"><div id="pB"></div></div></div>
+        <div id="poster"><div id="pcov"><img id="pimg" alt=""></div><div id="ptitle">Pick something to play</div><div id="partist">Open the start menu to begin</div><div class="eq"><i></i><i></i><i></i><i></i><i></i></div></div>
+        <div id="vtitle"><b id="vt1"></b><span id="vt2"></span></div>
+        <div id="edge"></div>
+        <div class="boxctl"><button id="bVid" title="Show the video (uses more data)"></button><button id="bFS" title="Full screen video"></button></div>
+        <div id="toast"></div>
+        <div id="fsctl" class="glass"><button class="ib" id="fprev"></button><button class="ib" id="fpp"></button><button class="ib" id="fnext"></button><div class="bar" id="fbar"><i id="fprog"></i></div><span id="ftime">0:00</span><button class="ib" id="fexit"></button></div>
+      </div>
+    </section>
+
+    <section id="flow"><div id="fstage"></div><div id="fcap"><div id="ftitle"></div><button id="fplay">Play</button><button id="fnextq">Up next</button></div></section>
+
+    <footer id="dock" class="glass">
+      <div id="card"><img id="art" alt=""><div><div id="now">Nothing playing</div><div id="sub">Tap the start button to pick songs</div></div></div>
+      <div id="mid">
+        <div class="tr"><button class="ib" id="prev" title="Previous"></button><button class="ib" id="pp" title="Play / pause"></button><button class="ib" id="skip" title="Mix next now"></button></div>
+        <div class="pl2"><span id="tc">0:00</span><div class="bar" id="pbar"><i id="prog"></i><u id="mixmk"></u><b id="knob"></b></div><span id="td">0:00</span></div>
+      </div>
+      <div id="tools">
+        <button class="ib love" id="bLove" title="Love this song"></button>
+        <button class="ib" id="bSearch" title="Search and radio"></button>
+        <button class="ib" id="bQ" title="Queue"></button>
+        <button class="ib" id="bSet" title="Settings"></button>
+        <button class="ib" id="bHome" title="Start menu"></button>
+        <button class="ib on" id="bDJ">DJ on</button>
+
+        <!-- Hidden but kept for JS compatibility -->
+        <button class="ib" id="bAdd" title="Add to My Playlist" style="display:none">+</button>
+        <button class="ib" id="bPlus" title="Play 30 seconds longer" style="display:none">+30s</button>
+        <button class="ib" id="bFull" title="Play this whole song" style="display:none">Full</button>
+        <button class="ib" id="radio" title="Radio from this song" style="display:none"></button>
+        <button class="ib" id="mark" title="Mark intro" style="display:none"></button>
+        <button class="ib" id="jump" title="Skip 10 seconds" style="display:none"></button>
+        <button class="ib" id="bMyList" title="My Playlist" style="display:none">My List</button>
+        <button class="ib" id="bAlb" title="Album cards" style="display:none"></button>
+        <button class="ib" id="bPads" title="Sound effects" style="display:none"></button>
+      </div>
+    </footer>
+  </main>
+</div>
+
+<div id="home"><div class="hc glass" id="hc"></div></div>
+
+<div class="glass sheet" id="shFind"><button class="x"></button>
+  <div class="seg" id="seg"><button data-m="audio" class="on">Audio</button><button data-m="video">Video</button><button data-m="inst">Instrumental</button><button data-m="any">Any</button></div>
+  <div class="row"><input type="text" id="sq" placeholder="Search songs or artists"><button class="pri" id="sgo">Search</button></div>
+  <ul id="res"></ul>
+  <h3>Radio and mixes</h3>
+  <div class="row"><input type="text" id="artists" placeholder="Artists, comma separated: Burna Boy, Central Cee"><button class="pri" id="go">Play mix</button></div>
+  <div class="chips" id="chips"></div>
+  <h3>Paste a link</h3>
+  <div class="row"><input type="text" id="urls" placeholder="A song, YouTube Music or playlist link"><button class="pri" id="rlink">Play link</button><button id="addu">Add</button></div>
+  <small>A playlist link plays that exact playlist in order. A song link starts a radio from that song.</small>
+  <div class="row"><button id="liked"></button><button id="myList">My Playlist</button></div>
+  <div class="row" id="s2" style="display:none"><button class="pri" id="signin2">Sign in with Google</button></div>
+  <details id="setup" open><summary>YouTube API key</summary><div class="row"><input type="text" id="key" placeholder="YouTube API key"></div></details>
+  <details id="setup2"><summary>Sign in for liked videos</summary><div class="row"><input type="text" id="gid" placeholder="Google OAuth Client ID"><button id="signin">Sign in</button></div><small id="auth">Not signed in.</small></details>
+</div>
+
+<div class="glass sheet" id="shPads"><button class="x"></button>
+  <h3>Sound effects</h3>
+  <div class="pads" id="pads"></div>
+  <div class="row"><button id="padEd">Edit sounds</button><button id="padAdd">Add your sound</button><button id="padReset">Reset</button></div>
+  <input type="file" id="padFile" accept="audio/*" hidden>
+  <div id="padPanel" hidden><small id="pt"></small>
+    <div class="row"><input type="text" id="pn" placeholder="Name" style="flex:1"></div>
+    <label>Volume <input type="range" id="pv" min="0" max="2" step=".05" value="1"></label>
+    <div class="row"><button id="ptest">Test</button><button id="prep">Use my own sound</button><button id="pdel">Delete</button><button class="pri" id="pdone">Done</button></div>
+  </div>
+  <small>Keys 1 to 9 play the first nine sounds. Your own sounds (under 1.5 MB) can also be picked as the transition effect in Settings.</small>
+</div>
+
+<div class="glass sheet" id="shSet"><button class="x"></button>
+  <div class="row"><button id="djs" class="pri">DJ on</button><small style="margin:0">Turn off for a plain music player with a simple crossfade.</small></div>
+  
+  <h3>Equalizer</h3>
+  <div class="row"><select id="eqPreset">
+    <option value="flat">Flat (Default)</option>
+    <option value="pop">Pop</option>
+    <option value="rock">Rock</option>
+    <option value="jazz">Jazz</option>
+    <option value="classical">Classical</option>
+    <option value="theatre">Theatre (Spatial)</option>
+  </select></div>
+  <div class="eq-bar">
+    <label>Bass <span id="eqBassVal">0</span></label>
+    <input type="range" class="eq-slider" id="eqBass" min="-10" max="10" value="0">
+  </div>
+  <div class="eq-bar">
+    <label>Mid <span id="eqMidVal">0</span></label>
+    <input type="range" class="eq-slider" id="eqMid" min="-10" max="10" value="0">
+  </div>
+  <div class="eq-bar">
+    <label>Treble <span id="eqTrebleVal">0</span></label>
+    <input type="range" class="eq-slider" id="eqTreble" min="-10" max="10" value="0">
+  </div>
+
+  <h3>Data and video</h3>
+  <label>Data saver <select id="ds"><option value="auto">Auto (low data on phones and mobile data)</option><option value="on">Always low data</option><option value="off">Full quality</option></select></label>
+  <h3>Look</h3>
+  <label>Disco lights <select id="lights"><option value="2">Party</option><option value="1">Soft</option><option value="0">Off</option></select></label>
+  <h3>Auto DJ</h3>
+  <label>Song plays <select id="mode"><option value="sec">fixed</option><option value="half">half</option><option value="full">whole</option></select><input id="sec" type="number" value="60" min="10">s</label>
+  <label>DJ crossfade <input id="fade" type="number" value="8" min="1" max="30">s</label>
+  <label><input type="checkbox" id="sugg" checked> Suggest playing a song longer before it mixes out</label>
+  <label><input type="checkbox" id="lovefull" checked> Loved songs always play in full</label>
+  <label><input type="checkbox" id="smart" checked> Smart intro skip</label>
+  <label>Skip video intros <input id="vidskip" type="number" value="8" min="0" max="40">s</label>
+  <label>Transition effect <select id="fx"></select></label>
+  <label>Effects volume <input type="range" id="fxv" min="0" max="1" step=".05" value=".6"></label>
+  <label><input type="checkbox" id="bb"> Beat box loop</label>
+  <label>BPM <input type="range" id="bpm" min="70" max="160" value="100"><span id="bpmv">100</span></label>
+  <h3>Both</h3>
+  <label><input type="checkbox" id="shuf" checked> Shuffle new mixes</label>
+  <label><input type="checkbox" id="endless" checked> Endless radio: other artists, same genre</label>
+</div>
+
+<script src="app.js"></script>
+<script src="https://www.youtube.com/iframe_api"></script>
+<script src="https://accounts.google.com/gsi/client" async></script>
+</body>
+</html>
