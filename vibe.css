@@ -32,3 +32,27 @@ body.more #vMore{background:rgba(255,255,255,.28)}
 .vlink{display:inline-flex;align-items:center;padding:9px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.1);color:#fff;text-decoration:none}
 
 @media (prefers-reduced-motion:reduce){#box .inner,.vcue,#vhint,.vtb i b{transition-duration:.01ms!important}#pbg{transform:none}}
+
+/* ---------- no more lines across the screen ---------- */
+.beam{display:none!important}                 /* light shafts */
+.ring i{display:none}                          /* spinning rainbow outline: now a soft static edge */
+.ring{background:rgba(255,255,255,.07)}
+
+/* ---------- big screens: roomier queue, smaller video, deeper 3D dock and album stage ---------- */
+@media(min-width:901px){
+  :root{--fh:330px;--cw:190px}
+  #app{grid-template-columns:410px minmax(0,1fr)}
+  #side li{padding:11px 10px;font-size:16px;gap:12px}
+  #side li img{width:52px;height:52px;border-radius:10px}
+  #side h3{font-size:14px}
+  #side .acts button{width:34px;height:34px}
+
+  #fstage>*{filter:drop-shadow(0 24px 22px rgba(0,0,0,.55))}
+  #fstage{perspective:1100px;perspective-origin:50% 18%}
+  #flow::before{content:"";position:absolute;left:10%;right:10%;bottom:30px;height:60px;background:radial-gradient(ellipse at 50% 50%,hsl(var(--h) 90% 58% / .38),transparent 70%);transform:perspective(500px) rotateX(68deg);filter:blur(8px);pointer-events:none}
+
+  #dock{transform:perspective(1500px) rotateX(11deg);transform-origin:50% 100%;transition:transform .5s cubic-bezier(.2,1,.3,1),box-shadow .5s;
+    box-shadow:0 34px 56px -22px rgba(0,0,0,.8),0 0 46px -12px var(--c1),inset 0 1px 0 rgba(255,255,255,.22),inset 0 -10px 22px rgba(0,0,0,.28)}
+  #dock:hover{transform:perspective(1500px) rotateX(2deg)}
+  #box .inner{box-shadow:0 30px 60px -24px rgba(0,0,0,.85)}
+}
