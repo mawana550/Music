@@ -25,6 +25,7 @@ const score=(T,t)=>((T.tr||{})['yt'+t.id]||0)+.6*((T.ar||{})[ak(t)]||0);
 /* ---------- 1. choosing the next song ---------- */
 function smartPick(){
   if(!smartOK||pre||queue.length<3||idx+2>=queue.length)return;
+  if(radioOn)return;                                                     /* radio keeps its order: artist, collabs, region, similar */
   const T=taste(),cur=queue[idx],hr=B.h[bucket()]||{},rec=J('adjRecent',[]).map(r=>r.id),ca=ak(cur),ce=en(cur);
   for(let i=Math.min(queue.length,idx+9)-1;i>idx;i--){if(((T.tr||{})['yt'+queue[i].id]||0)<=-4)queue.splice(i,1)}   /* songs you keep skipping drop out */
   let best=-1,bs=-1e9;
