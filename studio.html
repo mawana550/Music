@@ -101,7 +101,6 @@ small.n{display:block;color:var(--dim);font-size:13px;margin-top:8px}
   <label><input type="checkbox" id="intro" checked> Skip quiet intros</label>
   <label><input type="checkbox" id="tempo" checked> Match tempo when mixing</label>
   <label><input type="checkbox" id="sweep" checked> Filter sweep on the outgoing song</label>
-  <label>Transition effect <select id="fx"><option value="rand">Random mix of effects</option><option value="blend">Smooth blend only</option><option value="back">Backspin</option><option value="chiki">Chiki scratch</option></select></label>
   <label><input type="checkbox" id="tag" checked> Drop a voice tag sometimes (sfx folder)</label>
   <div class="row"><button id="reset">Reset my taste</button></div>
   <small class="n">Loved songs play in full. Tempo matching shifts speed by up to 10%, which shifts pitch slightly.</small>
@@ -410,34 +409,6 @@ async function launch(t,ref,fin){
   d.mixAt=when+d.segLen/rate-f;
   cur=d;nxt=null;running=true;note();planNext();
 }
-/* ---------- real scratch effects ---------- */
-const FXN={back:'backspin',chiki:'chiki scratch'};
-const pickFx=()=>{const v=$('fx').value;return v==='rand'?['blend','back','chiki','blend'][Math.random()*4|0]:v};
-function slice(buf,a,len,rev){
-  const sr=buf.sampleRate,n=Math.max(1,len*sr|0),s=Math.max(0,a*sr|0),b=AC.createBuffer(buf.numberOfChannels,n,sr);
-  for(let c=0;c<b.numberOfChannels;c++){const src=buf.getChannelData(c),dst=b.getChannelData(c);for(let i=0;i<n;i++)dst[i]=src[Math.min(src.length-1,s+(rev?n-1-i:i))]||0}
-  return b;
-}
-function scratchFx(o,M,fx,d,S0){
-  const pos=o.off+(M-o.start)*o.rate,dur=o.buf.duration;
-  o.g.gain.setValueAtTime(0,M);o.s.stop(M+.02);
-  if(fx==='back'){
-    const len=Math.min(2.2,Math.max(.4,pos)),s=AC.createBufferSource(),g=AC.createGain();
-    s.buffer=slice(o.buf,pos-len,len,true);
-    s.playbackRate.setValueAtTime(2.2,M);s.playbackRate.exponentialRampToValueAtTime(.15,M+1.1);
-    g.gain.setValueAtTime(1,M);g.gain.setValueAtTime(1,M+.8);g.gain.linearRampToValueAtTime(0,M+1.1);
-    s.connect(g);g.connect(mst);s.start(M);s.stop(M+1.15);
-  }else{
-    const a=dur-pos>.45?pos:Math.max(0,pos-.4),fw=slice(o.buf,a,.3,false),rv=slice(o.buf,a,.3,true);
-    for(let k=0;k<6;k++){
-      const s=AC.createBufferSource(),g=AC.createGain(),t=M+k*.15;
-      s.buffer=k%2?rv:fw;s.playbackRate.value=2;
-      g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(1,t+.008);g.gain.setValueAtTime(1,t+.13);g.gain.linearRampToValueAtTime(0,t+.15);
-      s.connect(g);g.connect(mst);s.start(t);s.stop(t+.16);
-    }
-  }
-  d.g.gain.setValueAtTime(0,S0);d.g.gain.linearRampToValueAtTime(1,S0+.1);
-}
 const TAGS=['wahala','okayyy','fire-baby','are-you-serious'],tagBuf={};
 async function dropTag(when){
   try{
@@ -451,14 +422,23 @@ async function planNext(){
   try{
     const f=+$('fade').value,M=cur.mixAt,{t}=pick(cur.t,cur.eff),buf=await dec(t),{mult}=fit(t,cur.eff);
     if(!cur)return;
-    const off=$('intro').checked?t.intro:0,rate=$('tempo').checked?clampR(cur.eff/(t.bpm*mult)):1,c=curve(),fx=pickFx(),S0=fx==='blend'?M:M+(fx==='back'?1:.95),d=mk(buf,rate,off,S0,0);
-    if(fx==='blend'){
-      d.g.gain.setValueCurveAtTime(c.up,M,f);cur.g.gain.setValueCurveAtTime(c.dn,M,f);
-      if($('sweep').checked){cur.hp.frequency.setValueAtTime(10,M);cur.hp.frequency.exponentialRampToValueAtTime(1800,M+f)}
-      cur.s.stop(M+f+.1);
-    }else scratchFx(cur,M,fx,d,S0);
-    if($('tag').checked&&Math.random()<.4)dropTag(M+(fx==='blend'?f*.35:.2));
-    Object.assign(d,{t,off,rate,buf,fx,eff:t.bpm*mult*rate,start:S0,segLen:seg(t,off,f)});
+    const off=$('intro').checked?t.intro:0,rate=$('tempo').checked?clampR(cur.eff/(t.bpm*mult)):1,c=curve(),S0=M,d=mk(buf,rate,off,S0,0);
+    
+    // FORCED CROSSFADE
+    d.g.gain.setValueCurveAtTime(c.up,M,f);
+    cur.g.gain.setValueCurveAtTime(c.dn,M,f);
+    if($('sweep').checked){cur.hp.frequency.setValueAtTime(10,M);cur.hp.frequency.exponentialRampToValueAtTime(1800,M+f)}
+    cur.s.stop(M+f+.1);
+    
+    // SOUND EFFECT OVERLAY
+    if(Math.random()<0.8) {
+      const randomPad = pads[Math.floor(Math.random() * pads.length)];
+      if(randomPad) playPad(randomPad, M);
+    } else if($('tag').checked && Math.random()<.4) {
+      dropTag(M+f*.35);
+    }
+
+    Object.assign(d,{t,off,rate,buf,fx:'blend',eff:t.bpm*mult*rate,start:S0,segLen:seg(t,off,f)});
     d.mixAt=S0+d.segLen/rate-f;nxt=d;
   }catch(e){status('Could not prepare the next song: '+e.message)}
   finally{planning=false}
