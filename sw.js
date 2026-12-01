@@ -1,6 +1,9 @@
-/* sw.js */
-const V='autodj-v8'; 
+/* Auto DJ service worker: lets the app open instantly and work offline for its own files.
+   Pages, scripts and styles are fetched fresh when online (so your updates always show) and fall back to the saved copy offline.
+   YouTube, Google sign-in and fonts are never touched. Change V when you want every phone to drop its old copy. */
+const V='autodj-v9';
 const SHELL=['./','index.html','studio.html','style.css','vibe.css','phone.css','app.js','vibe.js','brain.js','manifest.json','icon-180.png','icon-512.png',
+  'wahala.mp3','okayyy.mp3','fire-baby.mp3','are-you-serious.mp3',
   'sfx/wahala.mp3','sfx/okayyy.mp3','sfx/fire-baby.mp3','sfx/are-you-serious.mp3'];
 
 self.addEventListener('install',e=>{
@@ -11,7 +14,7 @@ self.addEventListener('activate',e=>{
 });
 self.addEventListener('fetch',e=>{
   const r=e.request,u=new URL(r.url);
-  if(r.method!=='GET'||u.origin!==location.origin||r.headers.has('range'))return;
+  if(r.method!=='GET'||u.origin!==location.origin||r.headers.has('range'))return;      /* only our own files; audio range requests go straight to the network */
   const code=r.mode==='navigate'||/\.(html|js|css|json)$/.test(u.pathname);
   e.respondWith(code
     ?fetch(r).then(res=>{if(res.ok){const c=res.clone();caches.open(V).then(x=>x.put(r,c))}return res}).catch(()=>caches.match(r).then(m=>m||caches.match('index.html')))
