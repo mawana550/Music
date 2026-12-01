@@ -1,5 +1,5 @@
 /* sw.js */
-const V='autodj-v8'; 
+const V='autodj-v9'; 
 const SHELL=['./','index.html','studio.html','style.css','vibe.css','phone.css','app.js','vibe.js','brain.js','manifest.json','icon-180.png','icon-512.png',
   'sfx/wahala.mp3','sfx/okayyy.mp3','sfx/fire-baby.mp3','sfx/are-you-serious.mp3'];
 
