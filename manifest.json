@@ -1,0 +1,16 @@
+{
+  "name": "Auto DJ",
+  "short_name": "Auto DJ",
+  "description": "An AI DJ that mixes your music and learns what you love.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#07030a",
+  "theme_color": "#07030a",
+  "icons": [
+    { "src": "icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
