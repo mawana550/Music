@@ -131,14 +131,17 @@
   <h3>Auto DJ</h3>
   <label>Song plays <select id="mode"><option value="sec">fixed</option><option value="half">half</option><option value="full">whole</option></select><input id="sec" type="number" value="60" min="10">s</label>
   <label>DJ crossfade <input id="fade" type="number" value="8" min="1" max="30">s</label>
+  <label>Transition style <select id="fstyle"><option value="mix">Mostly crossfade, sometimes stop &amp; play</option><option value="crossfade">Crossfade only</option><option value="stutter">Stop &amp; play only</option></select></label>
   <label><input type="checkbox" id="sugg" checked> Suggest playing a song longer before it mixes out</label>
   <label><input type="checkbox" id="lovefull" checked> Loved songs always play in full</label>
   <label><input type="checkbox" id="smart" checked> Smart intro skip</label>
   <label>Skip video intros <input id="vidskip" type="number" value="8" min="0" max="40">s</label>
-  <label>Transition effect <select id="fx"></select></label>
+  <label>Effect on top of the transition <select id="fx"></select></label>
   <label>Effects volume <input type="range" id="fxv" min="0" max="1" step=".05" value=".6"></label>
   <label><input type="checkbox" id="bb"> Beat box loop</label>
   <label>BPM <input type="range" id="bpm" min="70" max="160" value="100"><span id="bpmv">100</span></label>
+  <h3>Plain player (DJ off)</h3>
+  <label>Crossfade <input id="pfade" type="number" value="4" min="0.3" max="15" step="0.5">s</label>
   <h3>Both</h3>
   <label><input type="checkbox" id="shuf" checked> Shuffle new mixes</label>
   <label><input type="checkbox" id="endless" checked> Endless radio: other artists, same genre</label>
