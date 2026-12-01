@@ -97,6 +97,7 @@ const status=m=>{$('st').textContent=m;toast(m)};
 let AC,mst,an,fd=new Uint8Array(128),aud,lib=[],cur=null,nxt=null,running=false,paused=false,planning=false,skipping=false,hist=[],R={z:[0,1],e:[0,1]};
 
 function ctx(){
+  try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}   /* iOS 16.4+: keep playing with the screen locked and the silent switch on */
   if(!AC){AC=new(window.AudioContext||window.webkitAudioContext)();mst=AC.createGain();an=AC.createAnalyser();an.fftSize=256;an.smoothingTimeConstant=.8;mst.connect(an);const d=AC.createMediaStreamDestination();mst.connect(d);aud=$('aud');aud.srcObject=d.stream}
   AC.resume();aud.play().catch(()=>{});return AC;
 }
