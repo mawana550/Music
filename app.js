@@ -44,7 +44,7 @@ function startFor(t){
 
 let vidOn=false;
 function lowData(){const m=$('ds').value;if(m==='on')return true;if(m==='off')return false;return MOB||(navigator.hardwareConcurrency||8)<=4||(navigator.deviceMemory||8)<=4||!!NC.saveData||/(^|-)(2g|3g)$/.test(NC.effectiveType||'')||NC.type==='cellular'}
-function qLevel(){if(!vidOn)return{w:356,h:200,q:'tiny'};if(lowData())return{w:480,h:270,q:'medium'};return{w:0,h:0,q:'default'}}
+function qLevel(){if(!vidOn)return{w:356,h:200,q:'tiny'};if(lowData())return{w:480,h:270,q:'medium'};return(navigator.hardwareConcurrency||8)>=8?{w:1920,h:1080,q:'hd1080'}:{w:1280,h:720,q:'hd720'}}
 function applyQ(p){try{p.setPlaybackQuality(qLevel().q)}catch(e){}}
 function layoutDecks(){
   const r=document.querySelector('.vwrap').getBoundingClientRect(),L=qLevel();
@@ -142,7 +142,7 @@ function beginFade(f){
   fading=true;f=f||fadeLen();
   const out=active,inn=pre.inn;idx=pre.i;
   let m=djOn?$('fx').value:'none';
-  if(m==='random')m=['scratch','riser','horn','brake'][Math.random()*4|0];
+  if(m==='random'){const pool=['scratch','riser','horn','brake','backspin','chiki',...pads.filter(p=>p.s==='file'||p.s==='url').map(p=>'pad:'+p.id)].filter(k=>k!==lastFx);m=lastFx=pool[Math.random()*pool.length|0]}
   fd={out,inn,f,m,phase:'wait',t00:Date.now(),kick:Date.now(),innPlaying:false};
   let tries=0;
   const kick=()=>{
@@ -159,8 +159,31 @@ function fadeEffects(x){
   if(m==='scratch')S.scratch(AC.currentTime+f*.3);
   if(m==='brake'){[.75,.5,.25].forEach((r,k)=>setTimeout(()=>{try{P[out].setPlaybackRate(r)}catch(e){}},k*180));setTimeout(()=>{try{P[out].setPlaybackRate(1)}catch(e){}},f*1000+300)}
   if(m.startsWith('pad:')){const p=pads.find(q=>q.id===m.slice(4));if(p)setTimeout(()=>firePad(p),f*300)}
+  if(m==='backspin')yBackspin(x);
+  if(m==='chiki')yChiki(x);
   if(m==='riser')S.riser(AC.currentTime,f);
   if(m==='horn')S.horn(AC.currentTime+f*.5);
+}
+/* YouTube's player never exposes its audio, so a song can't be truly reversed here. These two effects slow/stutter the real
+   song with playback speed and seeks, and layer a synthesized spin/scratch sound on top. studio.html does the real thing. */
+const yRate=(i,r)=>{try{P[i].setPlaybackRate(r)}catch(e){}};
+function yBackspin(x){
+  x.f=Math.min(x.f,2.8);const out=x.out;
+  S.backspin(AC.currentTime+.02,1.5);
+  [.75,.5,.25].forEach((r,k)=>setTimeout(()=>yRate(out,r),k*200));
+  setTimeout(()=>yRate(out,1),x.f*1000+300);
+}
+function yChiki(x){
+  x.f=Math.min(x.f,2.4);const out=x.out;let k=0;
+  S.chiki(AC.currentTime+.02);
+  const step=()=>{
+    if(k++>=3)return yRate(out,1);
+    let c=0;try{c=P[out].getCurrentTime()}catch(e){}
+    yRate(out,2);                                                    /* x2 forward */
+    setTimeout(()=>{try{P[out].seekTo(Math.max(0,c),true)}catch(e){}},150);   /* snap back = x2 backward feel */
+    setTimeout(step,300);
+  };
+  step();
 }
 function stepFade(){
   const x=fd;if(!x)return;const now=Date.now();
@@ -271,7 +294,7 @@ $('list').onclick=e=>{
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
 const weave=lists=>{const out=[],seen=new Set();for(let i=0;;i++){let any=false;for(const l of lists)if(l[i]){any=true;if(!seen.has(l[i].id)){seen.add(l[i].id);out.push(l[i])}}if(!any)break}return out};
 const busy=m=>{$('sub').textContent=m};
-let djOn=true;const fadeLen=()=>Math.max(.3,djOn?+$('fade').value:+$('pfade').value);
+let lastFx='';let djOn=true;const fadeLen=()=>Math.max(.3,djOn?+$('fade').value:+$('pfade').value);
 let srcMode='audio';const meta={};let radioOn=false,extending=false,extAt=0;
 function setSrc(m){srcMode=m;document.querySelectorAll('#seg button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));busy({audio:'Official audios only',video:'Official videos only',inst:'Instrumental versions only',any:'Any upload'}[m])}
 document.querySelectorAll('#seg button').forEach(b=>b.onclick=()=>setSrc(b.dataset.m));
@@ -644,23 +667,33 @@ const S={
       s.playbackRate.setValueAtTime(.5,at);s.playbackRate.linearRampToValueAtTime(3.2,at+d*.5);s.playbackRate.linearRampToValueAtTime(.5,at+d);
       g.gain.setValueAtTime(.0001,at);g.gain.linearRampToValueAtTime(.9,at+.012);g.gain.setValueAtTime(.9,at+d-.015);g.gain.linearRampToValueAtTime(.0001,at+d);
       s.connect(g);g.connect(dst());s.start(at,Math.random()*.15);s.stop(at+d+.02);at+=d})},
+  backspin(t,d=1.4){d=Math.min(d,2);const n=nz(d+.1),f=filt('bandpass',4500,2.5);f.frequency.setValueAtTime(4500,t);f.frequency.exponentialRampToValueAtTime(180,t+d);n.connect(f);env(f,t,.04,d,.8);n.start(t);
+    const o=AC.createOscillator(),lp=filt('lowpass',2400);o.type='sawtooth';o.frequency.setValueAtTime(1100,t);o.frequency.exponentialRampToValueAtTime(55,t+d);o.connect(lp);env(lp,t,.03,d,.28);o.start(t);o.stop(t+d+.1);
+    const rv=vowel()[1];[0,.18,.38,.62].forEach((q,k)=>{const s=AC.createBufferSource(),g=AC.createGain();s.buffer=rv;s.playbackRate.setValueAtTime(3-k*.6,t+q);s.playbackRate.exponentialRampToValueAtTime(.4,t+q+.3);g.gain.value=.5;s.connect(g);g.connect(dst());s.start(t+q);s.stop(t+q+.32)})},
+  chiki(t){const[fw,rv]=vowel();let at=t;
+    for(let k=0;k<6;k++){const d=.15,s=AC.createBufferSource(),g=AC.createGain(),n=nz(.06),bf=filt('bandpass',2800,1.5);
+      s.buffer=k%2?rv:fw;s.playbackRate.setValueAtTime(2,at);g.gain.setValueAtTime(.0001,at);g.gain.linearRampToValueAtTime(.8,at+.01);g.gain.setValueAtTime(.8,at+d-.02);g.gain.linearRampToValueAtTime(.0001,at+d);
+      s.connect(g);g.connect(dst());s.start(at,.08);s.stop(at+d+.02);n.connect(bf);env(bf,at,.002,.05,.5);n.start(at);at+=d}
+    S.hat(at);S.kick(at+.02)},
   riser(t,d){d=Math.min(d,8);const n=nz(d+.1),f=filt('bandpass',250,3);f.frequency.setValueAtTime(250,t);f.frequency.exponentialRampToValueAtTime(9000,t+d);n.connect(f);env(f,t,d,.05,.7);n.start(t);S.kick(t+d);const o=AC.createOscillator();o.frequency.setValueAtTime(70,t+d);o.frequency.exponentialRampToValueAtTime(30,t+d+.8);env(o,t+d,.01,.8,.9);o.start(t+d);o.stop(t+d+1)}
 };
-const DEF=[['kick','Kick'],['snare','Snare'],['hat','Hat'],['clap','Clap'],['horn','Air horn'],['scratch','DJ scratch'],['riser','Riser']];
-const defPads=()=>DEF.map(([s,n])=>({id:s,n,s,v:1}));
+const DEF=[['kick','Kick'],['snare','Snare'],['hat','Hat'],['clap','Clap'],['horn','Air horn'],['scratch','DJ scratch'],['riser','Riser'],['backspin','Backspin'],['chiki','Chiki scratch']];
+const CLIPS=[['wahala','Wahala','sfx/wahala.mp3'],['okayyy','Okayyy','sfx/okayyy.mp3'],['fire-baby','Fire baby','sfx/fire-baby.mp3'],['are-you-serious','Are you serious','sfx/are-you-serious.mp3']];
+const defPads=()=>DEF.map(([s,n])=>({id:s,n,s,v:1})).concat(CLIPS.map(([id,n,u])=>({id,n,s:'url',u,v:1})));
 let pads=[],editing=false,editPad=null,replaceId=null,cache={};
 try{pads=JSON.parse(localStorage.getItem('adjPads'))||defPads()}catch(e){pads=defPads()}
 const savePads=()=>{try{localStorage.setItem('adjPads',JSON.stringify(pads))}catch(e){alert('Could not save (storage is full).')}};
+if(!localStorage.getItem('adjPadsV2')){defPads().forEach(d=>{if(!pads.some(p=>p.id===d.id))pads.push(d)});try{localStorage.setItem('adjPadsV2','1')}catch(e){}savePads()}
 async function firePad(p){
   ac();const hit=AC.createGain();hit.gain.value=p.v;hit.connect(mg);
-  if(p.s==='file'){
-    try{if(!cache[p.id])cache[p.id]=await AC.decodeAudioData(await(await fetch(localStorage.getItem('adjPad:'+p.id))).arrayBuffer());
+  if(p.s==='file'||p.s==='url'){
+    try{if(!cache[p.id])cache[p.id]=await AC.decodeAudioData(await(await fetch(p.s==='url'?p.u:localStorage.getItem('adjPad:'+p.id))).arrayBuffer());
       const s=AC.createBufferSource();s.buffer=cache[p.id];s.connect(hit);s.start()}catch(e){alert('Could not play that sound.')}
   }else{OUT=hit;try{S[p.s](AC.currentTime+.01,2)}finally{OUT=null}}
 }
 function buildFx(){
   const cur=$('fx').value;
-  $('fx').innerHTML='<option value="random">Random</option><option value="none">None</option><option value="scratch">DJ scratch</option><option value="riser">Riser + drop</option><option value="horn">Air horn</option><option value="brake">Slow-down brake</option>'+pads.filter(p=>p.s==='file').map(p=>`<option value="pad:${p.id}">${esc(p.n)}</option>`).join('');
+  $('fx').innerHTML='<option value="random">Random</option><option value="none">None</option><option value="scratch">DJ scratch</option><option value="riser">Riser + drop</option><option value="horn">Air horn</option><option value="brake">Slow-down brake</option><option value="backspin">Backspin</option><option value="chiki">Chiki scratch (x2 back and forth)</option>'+pads.filter(p=>p.s==='file'||p.s==='url').map(p=>`<option value="pad:${p.id}">${esc(p.n)}</option>`).join('');
   $('fx').value=[...$('fx').options].some(o=>o.value===cur)?cur:'random';
 }
 function drawPads(){
