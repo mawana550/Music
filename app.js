@@ -11,6 +11,8 @@ x:ic('<path d="M6 6l12 12M18 6L6 18"/>',1),search:ic('<circle cx="11" cy="11" r=
 grid:ic('<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',1),
 sliders:ic('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.2"/><circle cx="8" cy="17" r="2.2"/>',1),list:ic('<path d="M5 6h14M5 12h14M5 18h9"/>',1),
 full:ic('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',1),film:ic('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor"/>',1),
+aud:ic('<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/>',1),
+vid:ic('<rect x="3" y="5" width="18" height="14" rx="3.5"/><path d="M10.5 9.5v5l4.5-2.5z" fill="currentColor" stroke="none"/>',1),
 albums:ic('<rect x="9" y="6" width="7" height="12" rx="1.5"/><path d="M5 8v8M19 8v8"/>',1),home:ic('<path d="M4 11l8-7 8 7M6 10v10h12V10"/>',1)};
 $('prev').innerHTML=ICON.prev;$('pp').innerHTML=ICON.play;$('skip').innerHTML=ICON.next;$('radio').innerHTML=ICON.radio;$('mark').innerHTML=ICON.mark;$('jump').innerHTML=ICON.jump;$('liked').innerHTML=ICON.heart+' Liked videos';
 $('bLove').innerHTML=ICON.heart;$('bSearch').innerHTML=ICON.search;$('bPads').innerHTML=ICON.grid;$('bSet').innerHTML=ICON.sliders;$('bQ').innerHTML=ICON.list;$('bAlb').innerHTML=ICON.albums;$('bHome').innerHTML=ICON.home;
@@ -54,7 +56,7 @@ function layoutDecks(){
 }
 function setVideo(on){
   vidOn=on;$('box').classList.toggle('vid',on);
-  $('bVid').innerHTML=ICON.film+'<span>'+(on?'Audio only':'Video')+'</span>';$('bVid').classList.toggle('on',on);
+  $('bVid').innerHTML=(on?ICON.vid:ICON.aud)+'<span>'+(on?'Audio only':'Video')+'</span>';$('bVid').classList.toggle('on',on);
   layoutDecks();
   if(on&&lowData()&&!$('box').classList.contains('fs'))say('Low data video is on to save your data.',[['Sharper video',()=>{$('ds').value='off';saveSet();layoutDecks()}]],6500);
 }
@@ -143,7 +145,10 @@ function beginFade(f){
   const out=active,inn=pre.inn;idx=pre.i;
   let m=djOn?$('fx').value:'none';
   if(m==='random'){const pool=['scratch','riser','horn','brake','backspin','chiki',...pads.filter(p=>p.s==='file'||p.s==='url').map(p=>'pad:'+p.id)].filter(k=>k!==lastFx);m=lastFx=pool[Math.random()*pool.length|0]}
-  fd={out,inn,f,m,phase:'wait',t00:Date.now(),kick:Date.now(),innPlaying:false};
+  /* the two main DJ transitions: smooth crossfade, or stop-and-play (the song cuts out and back in, quieter each time). The effects above ride on top of either. */
+  let style='crossfade';
+  if(djOn){const sv=($('fstyle')||{}).value||'mix';style=sv==='stutter'?'stutter':sv==='crossfade'?'crossfade':(Math.random()<.3?'stutter':'crossfade')}
+  fd={out,inn,f,m,style,phase:'wait',t00:Date.now(),kick:Date.now(),innPlaying:false};
   let tries=0;
   const kick=()=>{
     if(!fd||fd.phase!=='wait')return;
@@ -206,7 +211,12 @@ function stepFade(){
     return;
   }
   const t=Math.max(0,Math.min(1,(now-x.t0)/(x.f*1000))),{out,inn}=x;
-  vol(out,100*Math.cos(t*Math.PI/2));
+  let ov=100*Math.cos(t*Math.PI/2);
+  if(x.style==='stutter'){                      /* stop, play, stop, play: the outgoing song is cut in and out while it fades away */
+    const pulses=Math.max(3,Math.round(x.f/.45)),ph=(t*pulses)%1,duty=.62-.3*t;
+    if(ph>=duty)ov=0;else ov=Math.max(ov,12*(1-t));
+  }
+  vol(out,ov);
   vol(inn,100*Math.sin(t*Math.PI/2));
   op(out,1-t);op(inn,t);
   if(t>=1){
@@ -300,7 +310,7 @@ $('list').onclick=e=>{
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
 const weave=lists=>{const out=[],seen=new Set();for(let i=0;;i++){let any=false;for(const l of lists)if(l[i]){any=true;if(!seen.has(l[i].id)){seen.add(l[i].id);out.push(l[i])}}if(!any)break}return out};
 const busy=m=>{$('sub').textContent=m};
-let lastFx='';let djOn=true;const fadeLen=()=>Math.max(.3,djOn?+$('fade').value:+$('pfade').value);
+let lastFx='';let djOn=true;const fadeLen=()=>Math.max(.3,+(djOn?($('fade')||{}).value:($('pfade')||{}).value)||(djOn?8:4));
 let srcMode='audio';const meta={};let radioOn=false,extending=false,extAt=0;
 function setSrc(m){srcMode=m;document.querySelectorAll('#seg button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));busy({audio:'Official audios only',video:'Official videos only',inst:'Instrumental versions only',any:'Any upload'}[m])}
 document.querySelectorAll('#seg button').forEach(b=>b.onclick=()=>setSrc(b.dataset.m));
@@ -397,7 +407,7 @@ function onTrack(){
   if('mediaSession' in navigator){
     try{navigator.mediaSession.metadata=new MediaMetadata({title:n.song||t.title,artist:n.art||t.ch||'Auto DJ',artwork:[{src:thumb(t.id),sizes:'480x360',type:'image/jpeg'}]});
     navigator.mediaSession.setActionHandler('play',togglePause);navigator.mediaSession.setActionHandler('pause',togglePause);
-    navigator.mediaSession.setActionHandler('nexttrack',()=>running&&mixNow(Math.min(fadeLen(),4),1));navigator.mediaSession.setActionHandler('previoustrack',prevSong)}catch(e){}
+    navigator.mediaSession.setActionHandler('nexttrack',()=>nextSong());navigator.mediaSession.setActionHandler('previoustrack',prevSong)}catch(e){}
   }
 }
 function saveQ(){
@@ -406,12 +416,24 @@ function saveQ(){
   LS.set('adjQ',{q:queue.slice(a,idx+60).map(({id,title,ch})=>({id,title,ch})),i:idx-a,t:Math.floor(c),radio:radioOn});
 }
 
+/* Next and Back always change the song. With DJ off they work even in the middle of a crossfade. */
+function goSong(dir){
+  if(!running||!queue.length)return;
+  if(fading){                                  /* mid-transition: jump straight to the neighbouring song */
+    const n=queue.length;
+    idx=dir<0?Math.max(0,idx-1):(idx+1)%n;pre=null;fd=null;fading=false;return hardStart();
+  }
+  if(dir<0&&idx<=0){try{P[active].seekTo(st[active]||0,true)}catch(e){}return}
+  mixNow(Math.min(fadeLen(),dir<0?3:4),dir);
+}
 function prevSong(){
   if(!running)return;
   let c=0;try{c=P[active].getCurrentTime()}catch(e){}
-  if(!fading&&c-(st[active]||0)>5)P[active].seekTo(st[active]||0,true);else mixNow(3,-1);
+  if(djOn&&!fading&&c-(st[active]||0)>5)P[active].seekTo(st[active]||0,true);   /* DJ on: first press restarts, like a normal player */
+  else goSong(-1);                                                              /* DJ off: always the previous song */
 }
-$('skip').onclick=$('fnext').onclick=()=>running&&mixNow(Math.min(fadeLen(),4),1);
+const nextSong=()=>goSong(1);
+$('skip').onclick=$('fnext').onclick=nextSong;
 $('prev').onclick=$('fprev').onclick=prevSong;
 function togglePause(){
   if(!queue.length)return showHome();
@@ -449,12 +471,25 @@ async function yt(path){
 }
 const dec=s=>{const t=document.createElement('textarea');t.innerHTML=s;return t.value};
 const OFFV=/official (music )?video|music video|\(official\)/i,OFFA=/official audio|\(audio\)|audio only|\| audio/i;
+const MAXSEC=300,durs={};
+const isoSec=d=>{const m=/^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(d||'');return m?(+m[1]||0)*86400+(+m[2]||0)*3600+(+m[3]||0)*60+(+m[4]||0):0};
+/* keeps only real songs: 5 minutes or less. Longer uploads are mixes, and live streams report no length. */
+async function onlyShort(items){
+  const need=[...new Set(items.map(t=>t.id).filter(id=>durs[id]==null))];
+  for(let i=0;i<need.length;i+=50){
+    try{const j=await yt('videos?part=contentDetails&id='+need.slice(i,i+50).join(','));
+      j.items.forEach(v=>durs[v.id]=isoSec(v.contentDetails&&v.contentDetails.duration));
+    }catch(e){return items}                       /* if the length lookup fails, do not block playback */
+  }
+  return items.filter(t=>durs[t.id]==null||(durs[t.id]>0&&durs[t.id]<=MAXSEC));
+}
 async function search(q,n=10){
   const sfx={audio:' official audio',video:' official video',inst:' instrumental',any:''}[srcMode];
   const j=await yt('search?part=snippet&type=video&videoCategoryId=10&videoEmbeddable=true&maxResults=50&q='+encodeURIComponent(q+sfx));
   let all=j.items.map(i=>({id:i.id.videoId,title:dec(i.snippet.title),ch:dec(i.snippet.channelTitle)}));
-  if(srcMode==='any')return all.slice(0,n);
+  if(srcMode==='any')return (await onlyShort(all)).slice(0,n);
   all=all.filter(t=>!BAD.test(t.title));
+  all=await onlyShort(all);
   if(srcMode==='inst')return all.filter(t=>/instrumental/i.test(t.title)).slice(0,n);
   const isA=t=>/ - Topic$/i.test(t.ch)||OFFA.test(t.title)||(/\baudio\b/i.test(t.title)&&!OFFV.test(t.title));
   const isV=t=>OFFV.test(t.title)&&!OFFA.test(t.title);
@@ -553,7 +588,7 @@ async function playlistItems(id){
     j.items.forEach(i=>{const s=i.snippet;if(s&&s.resourceId&&!/^(Private|Deleted) video$/i.test(s.title))out.push({id:s.resourceId.videoId,title:dec(s.title),ch:dec(s.videoOwnerChannelTitle||s.channelTitle||'')})});
     tok=j.nextPageToken;if(!tok)break;
   }
-  return out;
+  return await onlyShort(out);
 }
 async function addLinks(play){
   const txt=$('urls').value,lid=(txt.match(/[?&]list=([\w-]+)/)||[])[1],ids=[...new Set(txt.split(/[\s,]+/).map(vid).filter(Boolean))];
@@ -844,7 +879,7 @@ function showHome(){
 $('home').addEventListener('pointerdown',e=>{if(e.target===$('home'))$('home').classList.remove('open')});
 $('bHome').onclick=showHome;
 
-const SET=['mode','sec','fade','sugg','lovefull','smart','vidskip','fx','fxv','pfade','shuf','endless','ds','lights'];
+const SET=['mode','sec','fade','fstyle','sugg','lovefull','smart','vidskip','fx','fxv','pfade','shuf','endless','ds','lights'];
 function saveSet(){const o={};SET.forEach(k=>{const e=$(k);o[k]=e.type==='checkbox'?e.checked:e.value});LS.set('adjSet',o);document.body.dataset.lights=$('lights').value}
 $('shSet').addEventListener('change',()=>{saveSet();layoutDecks()});
 (function(){const o=LS.get('adjSet',{});SET.forEach(k=>{if(o[k]==null)return;const e=$(k);if(e.type==='checkbox')e.checked=o[k];else{e.value=o[k]}});document.body.dataset.lights=$('lights').value||'2'})();
@@ -853,7 +888,7 @@ addEventListener('keydown',e=>{
   if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)||e.repeat||e.ctrlKey||e.metaKey||e.altKey)return;
   if(e.code==='Space'){e.preventDefault();return togglePause()}
   const k=e.key.toLowerCase();
-  if(k==='n')return running&&mixNow(Math.min(fadeLen(),4),1);if(k==='p')return prevSong();
+  if(k==='n')return nextSong();if(k==='p')return prevSong();
   if(k==='f')return $('bFS').click();if(k==='v')return $('bVid').click();
   if(e.key==='ArrowRight'&&running&&!fading)return P[active].seekTo(P[active].getCurrentTime()+10,true);
   if(e.key==='ArrowLeft'&&running&&!fading)return P[active].seekTo(Math.max(0,P[active].getCurrentTime()-10),true);
