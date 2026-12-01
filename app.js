@@ -483,10 +483,10 @@ async function onlyShort(items){
   }
   return items.filter(t=>durs[t.id]==null||(durs[t.id]>0&&durs[t.id]<=MAXSEC));
 }
-async function search(q,n=10){
+async function search(q,n=10,order){
   const sfx={audio:' official audio',video:' official video',inst:' instrumental',any:''}[srcMode];
-  const j=await yt('search?part=snippet&type=video&videoCategoryId=10&videoEmbeddable=true&maxResults=50&q='+encodeURIComponent(q+sfx));
-  let all=j.items.map(i=>({id:i.id.videoId,title:dec(i.snippet.title),ch:dec(i.snippet.channelTitle)}));
+  const j=await yt('search?part=snippet&type=video&videoCategoryId=10&videoEmbeddable=true&maxResults=50'+(order?'&order='+order:'')+'&q='+encodeURIComponent(q+sfx));
+  let all=j.items.map(i=>({id:i.id.videoId,title:dec(i.snippet.title),ch:dec(i.snippet.channelTitle),chId:i.snippet.channelId}));
   if(srcMode==='any')return (await onlyShort(all)).slice(0,n);
   all=all.filter(t=>!BAD.test(t.title));
   all=await onlyShort(all);
@@ -509,7 +509,7 @@ const wordIn=(x,h)=>new RegExp('(^|[^a-z])'+x.replace(/[-&]/g,'\\$&')+'([^a-z]|$
 const artistKey=t=>(t.ch||'').toLowerCase().replace(/ - topic|vevo|official|music/g,'').trim()||t.id;
 async function details(ids){
   const j=await yt('videos?part=snippet,topicDetails&id='+ids.join(','));
-  return j.items.map(i=>({id:i.id,title:dec(i.snippet.title),ch:dec(i.snippet.channelTitle),tags:(i.snippet.tags||[]).map(x=>x.toLowerCase()),
+  return j.items.map(i=>({id:i.id,title:dec(i.snippet.title),ch:dec(i.snippet.channelTitle),chId:i.snippet.channelId,tags:(i.snippet.tags||[]).map(x=>x.toLowerCase()),
     topics:((i.topicDetails&&i.topicDetails.topicCategories)||[]).map(u=>decodeURIComponent(u.split('/').pop()).replace(/_/g,' ').toLowerCase().replace(/ music$/,'')),desc:(i.snippet.description||'').slice(0,400)}));
 }
 async function meta1(t){if(!meta[t.id]){try{const d=await details([t.id]);if(d[0])meta[t.id]=d[0]}catch(e){}}return meta[t.id]||{...t,tags:[],topics:[],desc:''}}
@@ -531,18 +531,65 @@ function spread(list,cap=2){
   const out=[];for(let r=0;r<cap;r++){const round=[];by.forEach(a=>{if(a[r])round.push(a[r])});out.push(...shuffle(round))}
   return out;
 }
-async function radioPool(seed,m,ext){
-  const pr=profile(m),nm=names(seed),yr=new Date().getFullYear(),gq=[...pr.g,...pr.r].join(' ');
-  const qs=[nm.art+' songs',gq&&gq+' hits',gq&&'latest '+gq+' songs '+yr,...nm.feat.map(f=>f+' songs'),'songs like '+nm.song+' '+nm.art].filter(Boolean).slice(0,5);
-  const lists=await Promise.all(qs.map(q=>search(q,14).catch(()=>[])));
-  const seen=new Set(queue.map(t=>t.id));seen.add(seed.id);
-  const recent=ext?new Set(queue.slice(Math.max(0,idx-8),idx+1).map(artistKey)):new Set();
-  let pool=weave(lists).filter(t=>!seen.has(t.id));
-  const fresh=pool.filter(t=>!recent.has(artistKey(t)));
-  return spread(fresh.length>=8?fresh:pool,2).slice(0,40);
+/* ---------- Radio: the artist first, then their region, collaborations and a similar sound ----------
+   Order of the list: 1) the artist's biggest hits  2) collaborations  3) other artists from the same country
+   4) a few from a neighbouring or hub country (for African artists: Nigeria)  5) similar songs from anywhere, same genre only. */
+const FAM={gospel:['gospel','christian','worship','praise','hillsong','ccm','church','jesus'],rock:['rock','metal','punk','grunge'],jazz:['jazz','classical','orchestra','blues'],latin:['latin','reggaeton','salsa','bachata'],kpop:['k-pop','kpop'],
+  urban:['afrobeat','afrobeats','afropop','afroswing','amapiano','hip hop','hip-hop','rap','trap','drill','grime','r&b','rnb','soul','dancehall','reggae','pop','house','edm','highlife','gengetone','bongo flava','kidandali','lo-fi','electronic','dance']};
+const famsOf=txt=>{const h=(txt||'').toLowerCase();return Object.keys(FAM).filter(k=>FAM[k].some(x=>wordIn(x,h)))};
+const CTRY={UG:['Uganda','Ugandan',['Kenya','Tanzania']],KE:['Kenya','Kenyan',['Tanzania','Uganda']],TZ:['Tanzania','Tanzanian',['Kenya','Uganda']],NG:['Nigeria','Nigerian',['Ghana','South Africa']],GH:['Ghana','Ghanaian',['Nigeria']],
+  ZA:['South Africa','South African',['Nigeria','Zimbabwe']],ZW:['Zimbabwe','Zimbabwean',['South Africa','Zambia']],ZM:['Zambia','Zambian',['Zimbabwe','Tanzania']],RW:['Rwanda','Rwandan',['Uganda','Burundi']],ET:['Ethiopia','Ethiopian',['Kenya']],
+  GB:['UK','British',['Ireland']],US:['USA','American',['Canada']],CA:['Canada','Canadian',['USA']],AU:['Australia','Australian',['New Zealand']],JM:['Jamaica','Jamaican',['Trinidad']],IN:['India','Indian',['Pakistan']],BR:['Brazil','Brazilian',['Portugal']],KR:['Korea','Korean',['Japan']]};
+const AFR=['UG','KE','TZ','GH','ZA','ZW','ZM','RW','ET'];            /* these get a few Nigerian artists as well */
+const artKey=s=>(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+const byArt=(t,a)=>a.length>2&&artKey((t.title||'')+(t.ch||'')).includes(a);
+const isCollab=t=>/\b(feat\.?|ft\.?|featuring|with)\b|\sx\s|&/i.test(t.title||'');
+const uniq=l=>{const s=new Set();return l.filter(t=>t&&!s.has(t.id)&&s.add(t.id))};
+async function countryOf(ids){const o={};if(!ids.length)return o;try{const j=await yt('channels?part=snippet&id='+ids.join(','));j.items.forEach(x=>{if(x.snippet&&x.snippet.country)o[x.id]=x.snippet.country})}catch(e){}return o}
+async function regionFor(m,artSongs){
+  const ids=[...new Set([m.chId,...artSongs.map(t=>t.chId)].filter(Boolean))].slice(0,10),cs=await countryOf(ids),tally={};
+  Object.entries(cs).forEach(([id,c])=>{if(CTRY[c])tally[c]=(tally[c]||0)+(id===m.chId?2:1)});
+  const best=Object.keys(tally).sort((a,b)=>tally[b]-tally[a])[0];if(best)return best;
+  const hay=[m.title,...(m.tags||[]),m.desc||'',...(m.topics||[])].join(' | ').toLowerCase();
+  return Object.keys(CTRY).find(c=>wordIn(CTRY[c][0].toLowerCase(),hay)||wordIn(CTRY[c][1].toLowerCase(),hay))||'';
 }
+/* weave the tiers: the artist's hits lead, the region fills the middle, similar songs from elsewhere come later */
+function composeRadio(P,max){
+  const plan=[...'AACRARCRANRARCRNAR',...'SRSASCNSR'.repeat(4)],fb={A:'RSC',C:'AR',R:'SNA',N:'RS',S:'RN'},out=[];
+  for(const k of plan){
+    if(out.length>=max)break;
+    for(const key of [k,...fb[k]]){const t=P[key].shift();if(t){out.push(t);break}}
+  }
+  return out;
+}
+async function radioPool(seed,m,ext){
+  const nm=names(seed),art=artKey(nm.art),yr=new Date().getFullYear(),pr=profile(m);
+  const fam=famsOf([m.title,...(m.tags||[]),...(m.topics||[]),m.desc||'',nm.art].join(' | '));
+  let g=(pr.g[0]||'').trim();if(!g&&fam.includes('gospel'))g='gospel worship';if(!g)g='songs';
+  const vary=x=>ext?x+' '+['new','best','top','popular','mix'][Math.random()*5|0]:x;
+  /* 1. the artist: biggest hits first (ordered by views), then collaborations */
+  const [hits,collabs]=await Promise.all([search(vary(nm.art+' songs'),25,'viewCount').catch(()=>[]),search(nm.art+' feat ft collaboration',20).catch(()=>[])]);
+  const mine=uniq([...hits,...collabs]).filter(t=>byArt(t,art));
+  const rc=await regionFor(m,mine.filter(t=>!isCollab(t))),R0=CTRY[rc],hub=R0&&AFR.includes(rc)?'Nigeria':R0&&R0[2][0];
+  /* 2. region, hub country, and the same sound from anywhere */
+  const qs=[R0&&vary(R0[0]+' '+g+' hits'),R0&&vary(R0[1]+' '+g+' songs '+yr),hub&&hub+' '+g+' hits',vary('songs like '+nm.song+' '+nm.art+' '+g),vary('best '+g+' songs '+yr)];
+  const res=await Promise.all(qs.map(q=>q?search(q,20).catch(()=>[]):Promise.resolve([])));
+  const seen=new Set(queue.map(t=>t.id));seen.add(seed.id);
+  const fresh=l=>uniq(l).filter(t=>!seen.has(t.id)&&!byArt(t,art));
+  let Rg=fresh([...res[0],...res[1]]),Ng=fresh(res[2]),Sm=fresh([...res[3],...res[4]]);
+  const taken=new Set([...Rg,...Ng].map(t=>t.id));Sm=Sm.filter(t=>!taken.has(t.id));
+  /* 3. same genre only: a gospel artist gets gospel, never pop, and a pop artist never gets gospel */
+  const cand=uniq([...Rg,...Ng,...Sm]).map(t=>t.id).filter(id=>!meta[id]);
+  for(let i=0;i<cand.length;i+=50){try{(await details(cand.slice(i,i+50))).forEach(x=>meta[x.id]=x)}catch(e){break}}
+  const ok=t=>{if(!fam.length||!meta[t.id])return true;const x=meta[t.id],G=famsOf([x.title,...x.tags,...x.topics].join(' | '));return !G.length||G.some(k=>fam.includes(k))};
+  Rg=Rg.filter(ok);Ng=Ng.filter(ok);Sm=Sm.filter(ok);
+  if(ext){const rec=new Set(queue.slice(Math.max(0,idx-8),idx+1).map(artistKey)),nr=l=>{const f=l.filter(t=>!rec.has(artistKey(t)));return f.length>=3?f:l};Rg=nr(Rg);Ng=nr(Ng);Sm=nr(Sm)}
+  const A=mine.filter(t=>!isCollab(t)&&!seen.has(t.id)),C=mine.filter(t=>isCollab(t)&&!seen.has(t.id));
+  return composeRadio({A,C,R:spread(Rg,2),N:spread(Ng,1).slice(0,6),S:spread(Sm,2)},40);
+}
+let radioSeed=null;
 async function startRadio(seed,i=-1){
-  busy('Building radio…');$('home').classList.remove('open');
+  radioSeed=seed;busy('Building radio…');$('home').classList.remove('open');
   const rest=await radioPool(seed,await meta1(seed),false);
   if(!rest.length)return busy('Could not find similar songs. Try again.');
   const keep=running&&i>=0&&i===idx&&!fading;
@@ -553,7 +600,7 @@ async function startRadio(seed,i=-1){
 async function extendRadio(){
   extending=true;extAt=Date.now();
   try{
-    const seed=queue[idx],more=await radioPool(seed,await meta1(seed),true),have=new Set(queue.map(t=>t.id));
+    const seed=radioSeed||queue[idx],more=await radioPool(seed,await meta1(seed),true),have=new Set(queue.map(t=>t.id));
     more.filter(t=>!have.has(t.id)).forEach(t=>queue.push(t));render();
   }catch(e){}finally{extending=false}
 }
