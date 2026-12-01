@@ -40,6 +40,7 @@ button:focus-visible,.chip:focus-visible,#go:focus-visible{outline:2px solid #ff
 .pri{background:var(--acc);border-color:transparent;color:#12041c;font-weight:700}
 label{display:flex;align-items:center;gap:8px;margin-top:10px}
 input[type=number]{width:72px}input[type=checkbox]{width:20px;height:20px;padding:0;accent-color:hsl(var(--h) 90% 60%)}
+input[type=range]{flex:1;accent-color:var(--acc)}
 ul{list-style:none;margin:6px 0 0;padding:0}
 li{display:flex;gap:10px;align-items:center;padding:11px 10px;border-radius:14px;cursor:pointer;transition:background .2s}
 li:active{background:rgba(255,255,255,.14)}li.on{background:rgba(255,255,255,.18)}
@@ -76,6 +77,24 @@ small.n{display:block;color:var(--dim);font-size:13px;margin-top:8px}
   <div class="grab"></div>
   <div class="big" id="conf">0%</div><small class="n" style="margin-top:0" id="confT">Love songs with a swipe right. Skip with a swipe left. Your DJ learns from both, and from what you let play.</small>
   <h3>What you love</h3><div id="tb"></div>
+  
+  <h3>Equalizer (5-Band)</h3>
+  <div class="row"><select id="eqPreset">
+    <option value="flat">Flat (Default)</option>
+    <option value="rock">Rock</option>
+    <option value="pop">Pop</option>
+    <option value="jazz">Jazz</option>
+    <option value="classical">Classical</option>
+    <option value="electronic">Electronic</option>
+    <option value="theatre">Theatre (8D Spatial)</option>
+    <option value="custom">Custom</option>
+  </select></div>
+  <label>60Hz <input type="range" id="eq60" min="-10" max="10" value="0"><span id="eq60Val">0</span></label>
+  <label>230Hz <input type="range" id="eq230" min="-10" max="10" value="0"><span id="eq230Val">0</span></label>
+  <label>910Hz <input type="range" id="eq910" min="-10" max="10" value="0"><span id="eq910Val">0</span></label>
+  <label>3.6kHz <input type="range" id="eq3600" min="-10" max="10" value="0"><span id="eq3600Val">0</span></label>
+  <label>14kHz <input type="range" id="eq14000" min="-10" max="10" value="0"><span id="eq14000Val">0</span></label>
+
   <h3>Mix settings</h3>
   <label>Each song plays <select id="mode"><option value="sec">fixed</option><option value="half">half</option><option value="full">whole</option></select><input id="sec" type="number" value="60" min="20"> s</label>
   <label>Crossfade <input id="fade" type="number" value="8" min="2" max="20"> s</label>
@@ -96,11 +115,170 @@ let tt;const toast=m=>{const t=$('toast');t.textContent=m;t.classList.add('on');
 const status=m=>{$('st').textContent=m;toast(m)};
 let AC,mst,an,fd=new Uint8Array(128),aud,lib=[],cur=null,nxt=null,running=false,paused=false,planning=false,skipping=false,hist=[],R={z:[0,1],e:[0,1]};
 
+// --- 8D AUDIO ENGINE ---
+class Audio8DEngine {
+  constructor(audioCtx, sourceNode, destinationNode, analyzerNode) {
+    this.audioCtx = audioCtx;
+    this.source = sourceNode;
+    this.destinationNode = destinationNode;
+    this.analyzerNode = analyzerNode;
+    
+    this.panner = this.audioCtx.createPanner();
+    this.panner.panningModel = 'HRTF';
+    this.panner.distanceModel = 'inverse';
+    this.panner.refDistance = 1;
+    this.panner.maxDistance = 10000;
+    this.panner.rolloffFactor = 1;
+    
+    this.rearMuffleFilter = this.audioCtx.createBiquadFilter();
+    this.rearMuffleFilter.type = 'lowpass';
+    this.rearMuffleFilter.frequency.value = 20000;
+    
+    this.dryGain = this.audioCtx.createGain();
+    this.wetGain = this.audioCtx.createGain();
+    this.convolver = this.audioCtx.createConvolver();
+    this.convolver.buffer = this._createImpulseResponse(2.2, 2.5);
+    this.dryGain.gain.value = 0.78;
+    this.wetGain.gain.value = 0.22;
+
+    this.source.connect(this.rearMuffleFilter);
+    this.rearMuffleFilter.connect(this.panner);
+    this.panner.connect(this.dryGain);
+    this.panner.connect(this.convolver);
+    this.convolver.connect(this.wetGain);
+    
+    this.dryGain.connect(this.analyzerNode);
+    this.wetGain.connect(this.analyzerNode);
+
+    this.angle = 0;
+    this.radius = 2.5;
+    this.speed = 0.015;
+    this.isActive = false;
+  }
+
+  _createImpulseResponse(duration, decay) {
+    const rate = this.audioCtx.sampleRate;
+    const length = rate * duration;
+    const impulse = this.audioCtx.createBuffer(2, length, rate);
+    for (let channel = 0; channel < 2; channel++) {
+      const data = impulse.getChannelData(channel);
+      for (let i = 0; i < length; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, decay);
+      }
+    }
+    return impulse;
+  }
+
+  start() {
+    if (this.audioCtx.state === 'suspended') this.audioCtx.resume();
+    this.isActive = true;
+    this._animate();
+  }
+
+  stop() {
+    this.isActive = false;
+    this.panner.positionX.value = 0;
+    this.panner.positionZ.value = -1;
+    this.rearMuffleFilter.frequency.value = 20000;
+  }
+
+  _animate() {
+    if (!this.isActive) return;
+    this.angle += this.speed;
+    const x = Math.sin(this.angle) * this.radius;
+    const z = Math.cos(this.angle) * this.radius;
+    const y = Math.sin(this.angle * 0.5) * 0.4;
+
+    this.panner.positionX.setValueAtTime(x, this.audioCtx.currentTime);
+    this.panner.positionY.setValueAtTime(y, this.audioCtx.currentTime);
+    this.panner.positionZ.setValueAtTime(z, this.audioCtx.currentTime);
+
+    const rearFactor = (z + this.radius) / (2 * this.radius);
+    const cutoffFreq = 20000 - (rearFactor * 13500);
+    this.rearMuffleFilter.frequency.setTargetAtTime(cutoffFreq, this.audioCtx.currentTime, 0.05);
+    requestAnimationFrame(() => this._animate());
+  }
+}
+
+const EQ_FREQS = [60, 230, 910, 3600, 14000];
+const EQ_PRESETS = {
+  flat:       [0, 0, 0, 0, 0],
+  rock:       [5, 3, -1, 4, 5],
+  pop:        [-1, 2, 5, 4, 2],
+  jazz:       [3, 2, -1, 2, 4],
+  classical:  [4, 2, -1, 2, 3],
+  electronic: [6, 4, 0, 2, 5],
+  theatre:    [0, 0, 0, 0, 0]
+};
+
+let eqFilters = [];
+let eightDEngine = null;
+
 function ctx(){
-  try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}   /* iOS 16.4+: keep playing with the screen locked and the silent switch on */
-  if(!AC){AC=new(window.AudioContext||window.webkitAudioContext)();mst=AC.createGain();an=AC.createAnalyser();an.fftSize=256;an.smoothingTimeConstant=.8;mst.connect(an);const d=AC.createMediaStreamDestination();mst.connect(d);aud=$('aud');aud.srcObject=d.stream}
+  try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
+  if(!AC){
+    AC=new(window.AudioContext||window.webkitAudioContext)();
+    mst=AC.createGain();
+    an=AC.createAnalyser();an.fftSize=256;an.smoothingTimeConstant=.8;
+    aud=$('aud');
+    
+    // Setup 5-Band EQ
+    eqFilters = EQ_FREQS.map(freq => {
+      const f = AC.createBiquadFilter();
+      f.type = 'peaking';
+      f.frequency.value = freq;
+      f.Q.value = 1;
+      f.gain.value = 0;
+      return f;
+    });
+    
+    let lastNode = mst;
+    eqFilters.forEach(f => {
+      lastNode.connect(f);
+      lastNode = f;
+    });
+    
+    // Setup 8D Engine
+    eightDEngine = new Audio8DEngine(AC, lastNode, mst, an);
+    
+    const d=AC.createMediaStreamDestination();
+    an.connect(d);
+    aud.srcObject=d.stream;
+    an.connect(AC.destination);
+  }
   AC.resume();aud.play().catch(()=>{});return AC;
 }
+
+// --- EQ UI LOGIC ---
+setTimeout(() => {
+  const presetSel = $('eqPreset');
+  const sliders = ['eq60', 'eq230', 'eq910', 'eq3600', 'eq14000'].map(id => $(id));
+  
+  presetSel.onchange = () => {
+    const preset = EQ_PRESETS[presetSel.value];
+    if (preset) {
+      sliders.forEach((s, i) => {
+        s.value = preset[i];
+        $(s.id + 'Val').textContent = preset[i];
+        if(eqFilters[i]) eqFilters[i].gain.value = preset[i];
+      });
+    }
+    if (presetSel.value === 'theatre' && eightDEngine) {
+      eightDEngine.start();
+    } else if (eightDEngine) {
+      eightDEngine.stop();
+    }
+  };
+
+  sliders.forEach((s, i) => {
+    s.oninput = () => {
+      $(s.id + 'Val').textContent = s.value;
+      if(eqFilters[i]) eqFilters[i].gain.value = parseFloat(s.value);
+      presetSel.value = 'custom';
+      if(eightDEngine) eightDEngine.stop();
+    };
+  });
+}, 1000);
 
 /* ---------- storage ---------- */
 const DB=new Promise((res,rej)=>{try{const r=indexedDB.open('autodj',1);r.onupgradeneeded=()=>r.result.createObjectStore('t',{keyPath:'id'});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}catch(e){rej(e)}});
@@ -196,7 +374,7 @@ $('find').onclick=async()=>{
 $('clear').onclick=()=>{if(!confirm('Remove all songs from the library?'))return;stopAll();lib=[];dbClear().catch(()=>{});render();status('Library cleared.')};
 $('reset').onclick=()=>{if(!confirm('Forget everything your DJ has learned about you?'))return;T=blank();saveT();renderTaste();toast('Taste reset')};
 
-/* ---------- smart selection (tempo + sound + what you love) ---------- */
+/* ---------- smart selection ---------- */
 function fit(t,eff){let best=9,mult=1;const b=t.bpm||eff;for(const m of[1,2,.5]){const d=Math.abs(b*m/eff-1);if(d<best){best=d;mult=m}}return{best,mult}}
 function pick(c,eff){
   let pool=lib.filter(t=>t!==c&&!hist.includes(t.id));if(!pool.length)pool=lib.filter(t=>t!==c);if(!pool.length)pool=lib.slice();
@@ -209,9 +387,9 @@ function pick(c,eff){
   const top=sc.slice(0,3);return top[Math.random()*top.length|0];
 }
 
-/* ---------- playback engine (audio-clock scheduled) ---------- */
+/* ---------- playback engine ---------- */
 const clampR=r=>Math.max(.9,Math.min(1.1,r));
-function curve(){const n=32,up=new Float32Array(n),dn=new Float32Array(n);for(let i=0;i<n;i++){const x=i/(n-1)*Math.PI/2;up[i]=Math.sin(x);dn[i]=Math.cos(x)}return{up,dn}}
+function curve(){const n=128;const up=new Float32Array(n),dn=new Float32Array(n);for(let i=0;i<n;i++){const x=i/(n-1)*Math.PI/2;up[i]=Math.sin(x);dn[i]=Math.cos(x)}return{up,dn}}
 function mk(buf,rate,off,when,g0){
   const s=AC.createBufferSource();s.buffer=buf;s.playbackRate.value=rate;
   const hp=AC.createBiquadFilter();hp.type='highpass';hp.frequency.value=10;
@@ -232,7 +410,7 @@ async function launch(t,ref,fin){
   d.mixAt=when+d.segLen/rate-f;
   cur=d;nxt=null;running=true;note();planNext();
 }
-/* ---------- real scratch effects: the outgoing song's own audio is sliced, reversed and replayed on the audio clock ---------- */
+/* ---------- real scratch effects ---------- */
 const FXN={back:'backspin',chiki:'chiki scratch'};
 const pickFx=()=>{const v=$('fx').value;return v==='rand'?['blend','back','chiki','blend'][Math.random()*4|0]:v};
 function slice(buf,a,len,rev){
@@ -242,14 +420,14 @@ function slice(buf,a,len,rev){
 }
 function scratchFx(o,M,fx,d,S0){
   const pos=o.off+(M-o.start)*o.rate,dur=o.buf.duration;
-  o.g.gain.setValueAtTime(0,M);o.s.stop(M+.02);                        /* the original song is cut exactly at the mix point */
-  if(fx==='back'){                                                      /* backspin: the last 2 s play backwards, fast, then wind down to a stop */
+  o.g.gain.setValueAtTime(0,M);o.s.stop(M+.02);
+  if(fx==='back'){
     const len=Math.min(2.2,Math.max(.4,pos)),s=AC.createBufferSource(),g=AC.createGain();
     s.buffer=slice(o.buf,pos-len,len,true);
     s.playbackRate.setValueAtTime(2.2,M);s.playbackRate.exponentialRampToValueAtTime(.15,M+1.1);
     g.gain.setValueAtTime(1,M);g.gain.setValueAtTime(1,M+.8);g.gain.linearRampToValueAtTime(0,M+1.1);
     s.connect(g);g.connect(mst);s.start(M);s.stop(M+1.15);
-  }else{                                                                /* chiki: 0.3 s of the song, x2 forward, x2 backward, three times */
+  }else{
     const a=dur-pos>.45?pos:Math.max(0,pos-.4),fw=slice(o.buf,a,.3,false),rv=slice(o.buf,a,.3,true);
     for(let k=0;k<6;k++){
       const s=AC.createBufferSource(),g=AC.createGain(),t=M+k*.15;
@@ -258,7 +436,7 @@ function scratchFx(o,M,fx,d,S0){
       s.connect(g);g.connect(mst);s.start(t);s.stop(t+.16);
     }
   }
-  d.g.gain.setValueAtTime(0,S0);d.g.gain.linearRampToValueAtTime(1,S0+.1);   /* then the next song is released */
+  d.g.gain.setValueAtTime(0,S0);d.g.gain.linearRampToValueAtTime(1,S0+.1);
 }
 const TAGS=['wahala','okayyy','fire-baby','are-you-serious'],tagBuf={};
 async function dropTag(when){
@@ -340,7 +518,7 @@ addEventListener('keydown',e=>{
   else if(e.key==='ArrowUp')open('lib');else if(e.key==='ArrowDown')open('you');
 });
 
-/* ---------- gestures: drag the song, it follows your finger and springs ---------- */
+/* ---------- gestures ---------- */
 const stage=$('stage'),card=$('card');let g=null,DX=0,lastTap=0,hintOff=false;
 const hideHint=()=>{if(!hintOff){hintOff=true;$('hint').style.opacity=0}};
 stage.onpointerdown=e=>{if(openS)return;g={x:e.clientX,y:e.clientY,dx:0,dy:0,t:Date.now()};stage.setPointerCapture(e.pointerId);card.style.transition='none'};
@@ -364,7 +542,7 @@ stage.onpointerup=()=>{
 };
 stage.onpointercancel=()=>{g=null;card.style.transform='';DX=0};
 
-/* ---------- living background: reacts to the bass, hue follows the tempo ---------- */
+/* ---------- background ---------- */
 const cv=$('cv'),x=cv.getContext('2d');let W,H_,tH=280,Hh=280,pulseV=0,P=[];
 function size(){const d=devicePixelRatio||1;W=innerWidth;H_=innerHeight;cv.width=W*d;cv.height=H_*d;x.setTransform(d,0,0,d,0,0)}
 addEventListener('resize',size);size();
