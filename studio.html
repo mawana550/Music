@@ -101,7 +101,7 @@ small.n{display:block;color:var(--dim);font-size:13px;margin-top:8px}
   <label><input type="checkbox" id="intro" checked> Skip quiet intros</label>
   <label><input type="checkbox" id="tempo" checked> Match tempo when mixing</label>
   <label><input type="checkbox" id="sweep" checked> Filter sweep on the outgoing song</label>
-  <label><input type="checkbox" id="tag" checked> Drop a voice tag sometimes (sfx folder)</label>
+  <label><input type="checkbox" id="tag" checked> Drop a voice tag sometimes </label>
   <div class="row"><button id="reset">Reset my taste</button></div>
   <small class="n">Loved songs play in full. Tempo matching shifts speed by up to 10%, which shifts pitch slightly.</small>
 </div>
@@ -128,6 +128,7 @@ class Audio8DEngine {
     this.panner.refDistance = 1;
     this.panner.maxDistance = 10000;
     this.panner.rolloffFactor = 1;
+    this.panner.positionX.value = 0; this.panner.positionY.value = 0; this.panner.positionZ.value = -1;
     
     this.rearMuffleFilter = this.audioCtx.createBiquadFilter();
     this.rearMuffleFilter.type = 'lowpass';
@@ -210,6 +211,8 @@ const EQ_PRESETS = {
   theatre:    [0, 0, 0, 0, 0]
 };
 
+const savedEQ = () => { try { return JSON.parse(localStorage.getItem('adjEQ')) || {}; } catch(e) { return {}; } };
+const saveEQ = (p, g) => { try { localStorage.setItem('adjEQ', JSON.stringify({p, g})); } catch(e) {} };
 let eqFilters = [];
 let eightDEngine = null;
 
@@ -227,7 +230,7 @@ function ctx(){
       f.type = 'peaking';
       f.frequency.value = freq;
       f.Q.value = 1;
-      f.gain.value = 0;
+      f.gain.value = (savedEQ().g||[])[EQ_FREQS.indexOf(freq)] || 0;
       return f;
     });
     
@@ -239,45 +242,45 @@ function ctx(){
     
     // Setup 8D Engine
     eightDEngine = new Audio8DEngine(AC, lastNode, mst, an);
+    if (savedEQ().p === 'theatre') eightDEngine.start();
     
     const d=AC.createMediaStreamDestination();
     an.connect(d);
     aud.srcObject=d.stream;
-    an.connect(AC.destination);
   }
   AC.resume();aud.play().catch(()=>{});return AC;
 }
 
 // --- EQ UI LOGIC ---
-setTimeout(() => {
+{
   const presetSel = $('eqPreset');
   const sliders = ['eq60', 'eq230', 'eq910', 'eq3600', 'eq14000'].map(id => $(id));
-  
+  const cur = () => sliders.map(x => +x.value);
+  const show = (g) => sliders.forEach((x, i) => { x.value = g[i]; $(x.id + 'Val').textContent = g[i]; });
+  const sv = savedEQ();
+  if (Array.isArray(sv.g) && sv.g.length === 5) { show(sv.g); presetSel.value = sv.p || 'custom'; }
+
   presetSel.onchange = () => {
     const preset = EQ_PRESETS[presetSel.value];
     if (preset) {
-      sliders.forEach((s, i) => {
-        s.value = preset[i];
-        $(s.id + 'Val').textContent = preset[i];
-        if(eqFilters[i]) eqFilters[i].gain.value = preset[i];
-      });
+      show(preset);
+      preset.forEach((v, i) => { if (eqFilters[i]) eqFilters[i].gain.value = v; });
     }
-    if (presetSel.value === 'theatre' && eightDEngine) {
-      eightDEngine.start();
-    } else if (eightDEngine) {
-      eightDEngine.stop();
-    }
+    if (presetSel.value === 'theatre' && eightDEngine) eightDEngine.start();
+    else if (eightDEngine) eightDEngine.stop();
+    saveEQ(presetSel.value, cur());
   };
 
   sliders.forEach((s, i) => {
     s.oninput = () => {
       $(s.id + 'Val').textContent = s.value;
-      if(eqFilters[i]) eqFilters[i].gain.value = parseFloat(s.value);
+      if (eqFilters[i]) eqFilters[i].gain.value = parseFloat(s.value);
       presetSel.value = 'custom';
-      if(eightDEngine) eightDEngine.stop();
+      if (eightDEngine) eightDEngine.stop();
+      saveEQ('custom', cur());
     };
   });
-}, 1000);
+}
 
 /* ---------- storage ---------- */
 const DB=new Promise((res,rej)=>{try{const r=indexedDB.open('autodj',1);r.onupgradeneeded=()=>r.result.createObjectStore('t',{keyPath:'id'});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}catch(e){rej(e)}});
@@ -413,7 +416,7 @@ const TAGS=['wahala','okayyy','fire-baby','are-you-serious'],tagBuf={};
 async function dropTag(when){
   try{
     const n=TAGS[Math.random()*TAGS.length|0];
-    if(!tagBuf[n])tagBuf[n]=await AC.decodeAudioData(await(await fetch('sfx/'+n+'.mp3')).arrayBuffer());
+    if(!tagBuf[n]){let err;for(const u of [n+'.mp3','sfx/'+n+'.mp3']){try{const r=await fetch(u);if(!r.ok)throw 0;tagBuf[n]=await AC.decodeAudioData(await r.arrayBuffer());err=null;break}catch(e){err=e}}if(err)throw err}
     const s=AC.createBufferSource(),g=AC.createGain();s.buffer=tagBuf[n];g.gain.value=.8;s.connect(g);g.connect(mst);s.start(Math.max(AC.currentTime,when));
   }catch(e){}
 }
@@ -431,12 +434,7 @@ async function planNext(){
     cur.s.stop(M+f+.1);
     
     // SOUND EFFECT OVERLAY
-    if(Math.random()<0.8) {
-      const randomPad = pads[Math.floor(Math.random() * pads.length)];
-      if(randomPad) playPad(randomPad, M);
-    } else if($('tag').checked && Math.random()<.4) {
-      dropTag(M+f*.35);
-    }
+    if($('tag').checked && Math.random()<0.8) dropTag(M+f*.3);
 
     Object.assign(d,{t,off,rate,buf,fx:'blend',eff:t.bpm*mult*rate,start:S0,segLen:seg(t,off,f)});
     d.mixAt=S0+d.segLen/rate-f;nxt=d;
