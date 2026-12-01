@@ -41,10 +41,11 @@ function smartPick(){
   if(best>idx+1){const[t]=queue.splice(best,1);queue.splice(idx+1,0,t)}
 }
 const _w=window.warmNext;
-window.warmNext=function(dir=1,at=null){if(dir===1&&at==null){try{smartPick()}catch(e){}}return _w.call(this,dir,at)};
+window.warmNext=function(dir=1,at=null){if(dir===1&&at==null){try{smartPick()}catch(e){}try{tempoPick()}catch(e){}}return _w.call(this,dir,at)};
 const _ot=window.onTrack;
 window.onTrack=function(){
   const r=_ot.apply(this,arguments);
+  try{metaAhead()}catch(e){}
   try{const t=queue[idx],a=t&&ak(t);if(a){const h=B.h[bucket()]=B.h[bucket()]||{};h[a]=(h[a]||0)+1;
     const ks=Object.keys(h);if(ks.length>80)ks.sort((x,y)=>h[x]-h[y]).slice(0,20).forEach(k=>delete h[k]);
     B.recent=[...B.recent.slice(-5),a.toLowerCase()];saveB()}}catch(e){}
@@ -56,6 +57,27 @@ const wrap=(name,fn)=>{const o=window[name];window[name]=function(){return fn.ca
 wrap('playQs',(o,a)=>{setSmart(true);SRC={k:'mix',q:a[0]};B.src=SRC;window.__rt=null;return o.apply(null,a)});
 wrap('startRadio',(o,a)=>{setSmart(true);SRC={k:'radio'};B.src=SRC;window.__rt=null;return o.apply(null,a)});
 wrap('addLinks',(o,a)=>{setSmart(false);SRC={k:'link',v:($('urls')||{}).value||''};B.src=SRC;window.__rt=null;return o.apply(null,a)});
+
+/* ---------- tempo: fast songs follow fast songs, slow follow slow ----------
+   YouTube never exposes a song's audio, so the exact BPM cannot be measured. The tempo is estimated from the title, tags and genre
+   (drill 138, house 126, amapiano 112, afrobeats 102, hip hop 92, worship 74, slowed 76 ...) and sorted into slow / mid / fast.
+   The DJ keeps picking from the same group. When that group has no songs left in the queue it steps to the nearest one, with a short brake. */
+const BPMS=[[/sped up|nightcore|speed up/i,135],[/slowed|reverb|acoustic|unplugged|ballad|piano|lo-?fi|chill|sleep|sad|romantic|slow jam|soaking/i,76],[/drill|trap|grime/i,138],[/house|edm|club mix|techno/i,126],[/amapiano|log drum/i,112],
+  [/kidandali|gengetone|afro ?swing|afrobeats?|afropop|bongo flava|highlife|naija/i,102],[/dancehall/i,100],[/hip.?hop|\brap\b/i,92],[/r&b|rnb|soul/i,84],[/reggae/i,80],[/worship/i,74],[/praise/i,100],[/gospel|christian/i,90],[/pop/i,108]];
+const bpmEst=t=>{const x=meta[t.id],h=[t.title,t.ch,...(x?[...x.tags,...x.topics]:[])].join(' | ');let b=100;for(const[r,v]of BPMS)if(r.test(h)){b=v;break}if(/remix|party|banger|hype|turn up/i.test(h))b+=10;return b};
+const tierOf=t=>{const b=bpmEst(t);return b<92?0:b>118?2:1};
+window.tierOf=tierOf;
+function tempoPick(){
+  if(!djOn||!smartOK||pre||queue.length<3||idx+1>=queue.length)return;
+  const cur=tierOf(queue[idx]);let best=-1,bd=9;
+  for(let i=idx+1;i<queue.length;i++){const d=Math.abs(tierOf(queue[i])-cur);if(d<bd){bd=d;best=i;if(d===0)break}}
+  if(best>idx+1){const[t]=queue.splice(best,1);queue.splice(idx+1,0,t)}
+}
+let mfBusy=false;
+async function metaAhead(){                                   /* one batched lookup of tags for the songs coming up */
+  if(mfBusy)return;mfBusy=true;
+  try{const ids=queue.slice(idx,idx+45).map(t=>t.id).filter(id=>!meta[id]);if(ids.length)(await details(ids)).forEach(x=>meta[x.id]=x)}catch(e){}finally{mfBusy=false}
+}
 
 /* ---------- 2. choosing the transition ---------- */
 function choose(out,inn,manual,f0){
@@ -87,6 +109,11 @@ window.beginFade=function(f){
     if(!fading&&djOn&&sel.value==='smart'&&pre&&queue[idx]&&queue[pre.i]){
       const c=choose(queue[idx],queue[pre.i],!!pre.want,f||fadeLen());
       if([...sel.options].some(o=>o.value===c.fx)){restore=sel.value;sel.value=c.fx;if(c.f)f=Math.min(30,c.f);say('DJ move: '+c.why,[],2600)}
+    }
+  }catch(e){}
+  try{
+    if(!fading&&djOn&&pre&&queue[idx]&&queue[pre.i]&&tierOf(queue[idx])!==tierOf(queue[pre.i])){   /* changing tempo group: brake first */
+      if(restore===null)restore=sel.value;sel.value='brake';f=Math.min(f||4,4);say('Tempo change: brake',[],2200);
     }
   }catch(e){}
   try{return _bf.call(this,f)}finally{if(restore!==null)sel.value=restore}
