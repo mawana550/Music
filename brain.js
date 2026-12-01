@@ -252,7 +252,7 @@ setInterval(()=>{
 }
 
 /* build label: Settings shows it at the bottom, so you can tell at a glance that the new files are the ones running */
-{const bd=document.createElement('small');bd.style.cssText='display:block;margin-top:14px;opacity:.55';bd.textContent='Build 8: corner buttons, offline mode, smart DJ';$('shSet').appendChild(bd)}
+{const bd=document.createElement('small');bd.style.cssText='display:block;margin-top:14px;opacity:.55';bd.textContent='Build 9: songs under 5 min, next/back, crossfade + stop&play';$('shSet').appendChild(bd)}
 
 /* no pinch zoom on the page */
 ['gesturestart','gesturechange','gestureend'].forEach(t=>document.addEventListener(t,e=>e.preventDefault(),{passive:false}));
