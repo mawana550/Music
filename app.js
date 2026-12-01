@@ -578,7 +578,7 @@ $('signin').onclick=()=>{
   try{localStorage.setItem('gid',id)}catch(e){}
   if(!window.google)return alert('Google sign-in script did not load.');
   google.accounts.oauth2.initTokenClient({client_id:id,scope:'https://www.googleapis.com/auth/youtube.readonly',
-    callback:r=>{if(r.access_token){token=r.access_token;$('auth').textContent='Signed in ✓';$('setup').open=false;if(CLIENT_ID)$('s2').style.display='none'}else $('auth').textContent='Sign-in failed.'}}).requestAccessToken();
+    callback:r=>{if(r.access_token){token=r.access_token;window.onTok&&onTok(r);$('auth').textContent='Signed in ✓';$('setup').open=false;if(CLIENT_ID)$('s2').style.display='none'}else $('auth').textContent='Sign-in failed.'}}).requestAccessToken();
 };
 
 /* --- EQ & Audio Context --- */
@@ -693,8 +693,8 @@ async function firePad(p){
 }
 function buildFx(){
   const cur=$('fx').value;
-  $('fx').innerHTML='<option value="random">Random</option><option value="none">None</option><option value="scratch">DJ scratch</option><option value="riser">Riser + drop</option><option value="horn">Air horn</option><option value="brake">Slow-down brake</option><option value="backspin">Backspin</option><option value="chiki">Chiki scratch (x2 back and forth)</option>'+pads.filter(p=>p.s==='file'||p.s==='url').map(p=>`<option value="pad:${p.id}">${esc(p.n)}</option>`).join('');
-  $('fx').value=[...$('fx').options].some(o=>o.value===cur)?cur:'random';
+  $('fx').innerHTML='<option value="smart">Smart (the DJ decides)</option><option value="random">Random</option><option value="none">None</option><option value="scratch">DJ scratch</option><option value="riser">Riser + drop</option><option value="horn">Air horn</option><option value="brake">Slow-down brake</option><option value="backspin">Backspin</option><option value="chiki">Chiki scratch (x2 back and forth)</option>'+pads.filter(p=>p.s==='file'||p.s==='url').map(p=>`<option value="pad:${p.id}">${esc(p.n)}</option>`).join('');
+  $('fx').value=[...$('fx').options].some(o=>o.value===cur)?cur:'smart';
 }
 function drawPads(){
   $('pads').innerHTML='';
