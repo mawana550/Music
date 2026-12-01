@@ -119,9 +119,11 @@ window.hardStart=function(at){
 const Q=J('adjQ',null);
 if(Q&&Q.q&&Q.q[Q.i]&&!running){
   queue=Q.q;idx=Q.i;radioOn=!!Q.radio;SRC=Q.src||SRC;
-  const t=queue[idx];window.__rt={id:t.id,t:Q.t||0};
+  const t=queue[idx];
   try{setNow(t);render()}catch(e){}
-  setTimeout(()=>say('Welcome back: '+t.title+' at '+fmt(Q.t||0),[['Continue',()=>{$('home').classList.remove('open');hardStart(Q.t||0)}]],14000),700);
+  const acts=[['Play from the start',()=>{$('home').classList.remove('open');hardStart(0)}]];
+  if((Q.t||0)>5)acts.push(['Resume at '+fmt(Q.t),()=>{$('home').classList.remove('open');hardStart(Q.t)}]);
+  setTimeout(()=>say('Welcome back: '+t.title,acts,14000),700);
 }
 
 /* ---------- 5. remembered Google sign-in ---------- */
@@ -156,4 +158,52 @@ window.yt=async function(path){
 const so=document.createElement('button');so.textContent='Sign out';
 so.onclick=()=>{token=null;TE=0;try{localStorage.removeItem('adjTok');localStorage.removeItem('adjAuth')}catch(e){}$('auth').textContent='Signed out.';if(typeof CLIENT_ID!=='undefined'&&CLIENT_ID)$('s2').style.display=''};
 $('signin').after(so);
+
+/* ---------- 6. the start menu: sign-in button, and "where you left off" starts the song normally ---------- */
+$('setup2').style.display='';$('s2').style.display='';
+const cid=()=>((typeof CLIENT_ID!=='undefined'&&CLIENT_ID)||localStorage.getItem('gid')||$('gid').value||'').trim();
+const signIn=()=>{
+  if(!cid()){openSheet('shFind');$('setup2').open=true;$('gid').focus();return say('Paste your Google OAuth Client ID, then tap Sign in.',[],6000)}
+  $('home').classList.remove('open');$('signin').click();
+};
+$('signin2').onclick=signIn;
+const _sh=window.showHome;
+window.showHome=function(){
+  _sh.apply(this,arguments);
+  try{
+    const p=$('hc').querySelector('p'),row=document.createElement('div');row.className='row';row.style.margin='0 0 12px';
+    row.innerHTML=token?'<button id="hAuth">Signed in with Google ✓</button>':'<button class="pri" id="hAuth">Sign in with Google</button>';
+    p.after(row);$('hAuth').onclick=token?()=>say('You are signed in. Use Sign out in the search panel to leave.',[],3500):signIn;
+    const r=$('hResume'),q=J('adjQ',null);
+    if(r&&q&&q.q){
+      r.onclick=()=>{$('home').classList.remove('open');queue=q.q;idx=q.i;radioOn=!!q.radio;hardStart(0)};
+      if((q.t||0)>5){const b=document.createElement('button');b.textContent='Resume at '+fmt(q.t);
+        b.onclick=()=>{$('home').classList.remove('open');queue=q.q;idx=q.i;radioOn=!!q.radio;hardStart(q.t)};r.after(b)}
+    }
+  }catch(e){}
+};
+
+/* ---------- 7. keep the picture in step with the song ----------
+   The audio and the picture come from the same YouTube player, so a lag means the player is struggling to draw frames.
+   This watches for playback running slower than real time, re-syncs with a seek, and steps the picture quality down if it keeps happening. */
+const LV=[null,{w:1280,h:720,q:'hd720'},{w:854,h:480,q:'large'},{w:480,h:270,q:'medium'}];
+let cap=0,lagN=0,lw=null;
+const _ql=window.qLevel;
+window.qLevel=function(){const L=_ql.apply(this,arguments);return cap&&L.w>LV[cap].w?LV[cap]:L};
+setInterval(()=>{
+  if(!running||paused||fading||!vidOn||document.hidden){lw=null;return}
+  const p=P[active];let c,ps,rt;try{c=p.getCurrentTime();ps=p.getPlayerState();rt=p.getPlaybackRate()}catch(e){return}
+  const n=performance.now(),id=deckVid[active];
+  if(rt!==1&&!fd)try{p.setPlaybackRate(1)}catch(e){}
+  if(lw&&lw.id===id&&ps===1&&n-lw.n>1200){
+    const wall=(n-lw.n)/1000;
+    if(c-lw.c<wall*.85)lagN++;else lagN=Math.max(0,lagN-1);
+  }
+  lw={id,c,n};
+  if(lagN===2){try{p.seekTo(c,true)}catch(e){}}
+  if(lagN>=4){
+    lagN=0;lw=null;
+    if(cap<3){cap++;layoutDecks();say('Video was lagging, so the picture quality was lowered to keep it in step.',[['Try sharper',()=>{cap=0;layoutDecks()}]],7000)}
+  }
+},1500);
 })();
