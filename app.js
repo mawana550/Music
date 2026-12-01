@@ -39,13 +39,12 @@ GENRES.forEach(([l,q])=>{const b=document.createElement('button');b.className='c
 const BAD=/\b(skit|interlude|intro|outro|reaction|interview|podcast|trailer|teaser|behind the scenes|full album|compilation|live)\b/i;
 const isAudio=t=>/ - Topic$/i.test(t.ch||'')||/official audio|lyrics?|visuali[sz]er|\baudio\b/i.test(t.title);
 
-// --- UPDATED SMART INTRO SKIP ---
+// --- SMART INTRO SKIP (Do not skip Laho and beat-start songs) ---
 function startFor(t){
   if(learned[t.id]!=null)return learned[t.id];
   if(!djOn||!$('smart').checked||!t.ch)return 0;
-  if(isAudio(t)) return 0; // Never skip official audio
+  if(isAudio(t)) return 0;
   
-  // Ignore skipping for fast songs or known beat-start songs like Laho
   const smartSkipIgnore = /laho|amapiano|afrobeats|dancehall|remix|club|banger|sped up|trap|drill/i;
   if(smartSkipIgnore.test(t.title)) return 0;
   
@@ -102,9 +101,9 @@ window.onYouTubeIframeAPIReady=()=>{
   }})});
 };
 
-// --- UPDATED SMOOTH CROSSFADE ---
+// --- 128-STEP EQUAL-POWER CROSSFADE ---
 function curve(){
-  const n=128; // Higher resolution for perfectly smooth equal-power fade
+  const n=128;
   const up=new Float32Array(n),dn=new Float32Array(n);
   for(let i=0;i<n;i++){
     const x=i/(n-1)*Math.PI/2;
@@ -115,3 +114,108 @@ function curve(){
 }
 
 function applyFade(d){if(!d.g)return;const c=curve();const now=AC.currentTime;d.g.gain.cancelScheduledValues(now);d.g.gain.setValueCurveAtTime(d.fadeDir==='in'?c.up:c.dn,now,Math.min(30,+$('fade').value||8))}
+
+// --- PERMANENT SOUND EFFECTS (PADS) ---
+const DEFAULT_PADS = [
+  { id: 'scratch', n: '1 · DJ scratch', s: 'url', u: 'sfx/scratch.mp3', v: 1 },
+  { id: 'wahala', n: '2 · Wahala', s: 'url', u: 'sfx/wahala.mp3', v: 1 },
+  { id: 'okayyy', n: '3 · Okayyy', s: 'url', u: 'sfx/okayyy.mp3', v: 1 },
+  { id: 'fire-baby', n: '4 · Fire baby', s: 'url', u: 'sfx/fire-baby.mp3', v: 1 },
+  { id: 'are-you-serious', n: '5 · Are you serious', s: 'url', u: 'sfx/are-you-serious.mp3', v: 1 }
+];
+let pads = LS.get('adjPads', DEFAULT_PADS);
+
+function playPad(pad, when) {
+  if(!pad || !AC) return;
+  const dest = mst || AC.destination;
+  const t = when || AC.currentTime;
+  
+  if (pad.s === 'file' || pad.s === 'url') {
+    const src = AC.createBufferSource();
+    const g = AC.createGain();
+    g.gain.value = pad.v || 1;
+    src.connect(g); g.connect(dest);
+    
+    if (pad.buf) {
+      src.buffer = pad.buf;
+      src.start(t);
+    } else if (pad.u) {
+      fetch(pad.u).then(r => r.arrayBuffer()).then(ab => AC.decodeAudioData(ab)).then(buf => {
+        pad.buf = buf;
+        src.buffer = buf;
+        src.start(t);
+      }).catch(e => console.warn('Pad audio load failed', e));
+    } else if (pad.d) {
+      fetch(pad.d).then(r => r.arrayBuffer()).then(ab => AC.decodeAudioData(ab)).then(buf => {
+        pad.buf = buf;
+        src.buffer = buf;
+        src.start(t);
+      }).catch(e => console.warn('Pad audio load failed', e));
+    }
+  }
+}
+
+function renderPads() {
+  const c = $('pads');
+  if(!c) return;
+  c.innerHTML = pads.slice(0,9).map((p, i) => 
+    `<button class="pad" data-i="${i}" style="background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);border-radius:14px;padding:15px;font-weight:700;color:#fff;font-size:14px;">${esc(p.n)}</button>`
+  ).join('');
+  c.querySelectorAll('.pad').forEach(b => {
+    b.onclick = () => playPad(pads[+b.dataset.i]);
+  });
+}
+renderPads();
+
+$('padAdd').onclick = () => $('padFile').click();
+$('padFile').onchange = e => {
+  const file = e.target.files[0];
+  if(!file) return;
+  if(file.size > 1.5 * 1024 * 1024) return say('File too large. Max 1.5 MB.');
+  const reader = new FileReader();
+  reader.onload = ev => {
+    const dataUrl = ev.target.result;
+    const newPad = { id: 'custom_' + Date.now(), n: file.name.replace(/\.[^.]+$/, ''), s: 'file', d: dataUrl, v: 1 };
+    pads.push(newPad);
+    LS.set('adjPads', pads);
+    renderPads();
+    say('Sound added permanently!');
+  };
+  reader.readAsDataURL(file);
+};
+$('padReset').onclick = () => {
+  if(!confirm('Reset sounds to default?')) return;
+  pads = DEFAULT_PADS;
+  LS.set('adjPads', pads);
+  renderPads();
+  say('Sounds reset.');
+};
+
+// Override planNext to enforce Crossfade + Pad Effect
+async function planNext(){
+  if(planning||!cur)return;planning=true;
+  try{
+    const f=+$('fade').value,M=cur.mixAt,{t}=pick(cur.t,cur.eff),buf=await dec(t),{mult}=fit(t,cur.eff);
+    if(!cur)return;
+    const off=$('intro').checked?t.intro:0,rate=$('tempo').checked?clampR(cur.eff/(t.bpm*mult)):1,c=curve(),S0=M,d=mk(buf,rate,off,S0,0);
+    
+    // FORCE ONLY CROSSFADE
+    d.g.gain.setValueCurveAtTime(c.up,M,f);
+    cur.g.gain.setValueCurveAtTime(c.dn,M,f);
+    if($('sweep').checked){
+      cur.hp.frequency.setValueAtTime(10,M);
+      cur.hp.frequency.exponentialRampToValueAtTime(1800,M+f);
+    }
+    cur.s.stop(M+f+.1);
+    
+    // PLAY SOUND EFFECT DURING CROSSFADE (80% chance)
+    if (Math.random() < 0.8) {
+      const randomPad = pads[Math.floor(Math.random() * pads.length)];
+      if (randomPad) playPad(randomPad, M);
+    }
+    
+    Object.assign(d,{t,off,rate,buf,fx:'blend',eff:t.bpm*mult*rate,start:S0,segLen:seg(t,off,f)});
+    d.mixAt=S0+d.segLen/rate-f;nxt=d;
+  }catch(e){status('Could not prepare the next song: '+e.message)}
+  finally{planning=false}
+}
