@@ -88,7 +88,7 @@
 
 <div class="glass sheet" id="shPads"><button class="x"></button>
   <h3>Sound effects</h3>
-  <div class="pads" id="pads"></div>
+  <div class="pads" id="pads" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:15px 0;"></div>
   <div class="row"><button id="padEd">Edit sounds</button><button id="padAdd">Add your sound</button><button id="padReset">Reset</button></div>
   <input type="file" id="padFile" accept="audio/*" hidden>
   <div id="padPanel" hidden><small id="pt"></small>
@@ -96,13 +96,14 @@
     <label>Volume <input type="range" id="pv" min="0" max="2" step=".05" value="1"></label>
     <div class="row"><button id="ptest">Test</button><button id="prep">Use my own sound</button><button id="pdel">Delete</button><button class="pri" id="pdone">Done</button></div>
   </div>
-  <small>Keys 1 to 9 play the first nine sounds. Your own sounds (under 1.5 MB) can also be picked as the transition effect in Settings.</small>
+  <small>Keys 1 to 9 play the first nine sounds. Your own sounds (under 1.5 MB) are permanently saved and can be picked as the transition effect.</small>
 </div>
 
 <div class="glass sheet" id="shSet"><button class="x"></button>
   <div class="row"><button id="djs" class="pri">DJ on</button><small style="margin:0">Turn off for a plain music player with a simple crossfade.</small></div>
   
-  <h3>Equalizer (Offline Mode)</h3>
+  <h3>Equalizer (Offline Mode Only)</h3>
+  <small style="opacity:0.7;display:block;margin-bottom:10px;">Note: YouTube blocks external Equalizers. These settings apply when you play your own files in Offline Mode.</small>
   <div class="row"><select id="eqPreset">
     <option value="flat">Flat (Default)</option>
     <option value="rock">Rock</option>
@@ -141,12 +142,15 @@
   <h3>Auto DJ</h3>
   <label>Song plays <select id="mode"><option value="sec">fixed</option><option value="half">half</option><option value="full">whole</option></select><input id="sec" type="number" value="60" min="10">s</label>
   <label>DJ crossfade <input id="fade" type="number" value="8" min="1" max="30">s</label>
-  <label>Transition style <select id="fstyle"><option value="crossfade">Crossfade (smooth)</option><option value="stutter">Stop &amp; play (experimental)</option></select></label>
+  
+  <!-- Transition style is locked to crossfade to match your request -->
+  <select id="fstyle" style="display:none"><option value="crossfade">Crossfade (smooth)</option></select>
+  <select id="fx" style="display:none"><option value="blend">Smooth blend only</option></select>
+
   <label><input type="checkbox" id="sugg" checked> Suggest playing a song longer before it mixes out</label>
   <label><input type="checkbox" id="lovefull" checked> Loved songs always play in full</label>
   <label><input type="checkbox" id="smart" checked> Smart intro skip</label>
   <label>Skip video intros <input id="vidskip" type="number" value="8" min="0" max="40">s</label>
-  <label>Effect on top of the transition <select id="fx"></select></label>
   <label>Effects volume <input type="range" id="fxv" min="0" max="1" step=".05" value=".6"></label>
   <label><input type="checkbox" id="bb"> Beat box loop</label>
   <label>BPM <input type="range" id="bpm" min="70" max="160" value="100"><span id="bpmv">100</span></label>
