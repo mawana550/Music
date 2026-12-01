@@ -147,7 +147,7 @@ function beginFade(f){
   if(m==='random'){const pool=['scratch','riser','horn','brake','backspin','chiki',...pads.filter(p=>p.s==='file'||p.s==='url').map(p=>'pad:'+p.id)].filter(k=>k!==lastFx);m=lastFx=pool[Math.random()*pool.length|0]}
   /* the two main DJ transitions: smooth crossfade, or stop-and-play (the song cuts out and back in, quieter each time). The effects above ride on top of either. */
   let style='crossfade';
-  if(djOn){const sv=($('fstyle')||{}).value||'mix';style=sv==='stutter'?'stutter':sv==='crossfade'?'crossfade':(Math.random()<.3?'stutter':'crossfade')}
+  if(djOn){style=(($('fstyle')||{}).value)==='stutter'?'stutter':'crossfade'}   /* crossfade unless you pick stop & play yourself */
   fd={out,inn,f,m,style,phase:'wait',t00:Date.now(),kick:Date.now(),innPlaying:false};
   let tries=0;
   const kick=()=>{
@@ -162,7 +162,7 @@ function fadeEffects(x){
   const{out,inn,f,m}=x;
   if(m!=='none')ac();
   if(m==='scratch')yScratch(x);
-  if(m==='brake'){[.75,.5,.25].forEach((r,k)=>setTimeout(()=>{try{P[out].setPlaybackRate(r)}catch(e){}},k*180));setTimeout(()=>{try{P[out].setPlaybackRate(1)}catch(e){}},f*1000+300)}
+  if(m==='brake'){x.f=Math.min(f,1.6);[.8,.6,.4,.25].forEach((r,k)=>setTimeout(()=>yRate(out,r),k*120));setTimeout(()=>yRate(out,1),1900)}   /* short brake: a quick slow-down, then the next song */
   if(m.startsWith('pad:')){const p=pads.find(q=>q.id===m.slice(4));if(p)setTimeout(()=>firePad(p),f*300)}
   if(m==='backspin')yBackspin(x);
   if(m==='chiki')yChiki(x);
@@ -211,14 +211,15 @@ function stepFade(){
     return;
   }
   const t=Math.max(0,Math.min(1,(now-x.t0)/(x.f*1000))),{out,inn}=x;
-  let ov=100*Math.cos(t*Math.PI/2);
+  const te=t*t*(3-2*t);                         /* eased equal-power curve: gentle start, gentle landing */
+  let ov=100*Math.cos(te*Math.PI/2);
   if(x.style==='stutter'){                      /* stop, play, stop, play: the outgoing song is cut in and out while it fades away */
     const pulses=Math.max(3,Math.round(x.f/.45)),ph=(t*pulses)%1,duty=.62-.3*t;
     if(ph>=duty)ov=0;else ov=Math.max(ov,12*(1-t));
   }
   vol(out,ov);
-  vol(inn,100*Math.sin(t*Math.PI/2));
-  op(out,1-t);op(inn,t);
+  vol(inn,100*Math.sin(te*Math.PI/2));
+  op(out,1-te);op(inn,te);
   if(t>=1){
     try{P[out].pauseVideo()}catch(e){}
     op(out,0);active=inn;fading=false;pre=null;fd=null;
