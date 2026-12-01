@@ -25,7 +25,7 @@ const CLIENT_ID='';
 if(CLIENT_ID){$('gid').value=CLIENT_ID;$('setup').style.display='none';$('setup2').style.display='none';$('s2').style.display='';$('signin2').onclick=()=>$('signin').click()}
 
 const API_KEY='AIzaSyCBvxrD0Oiwnb93XBVqzQNrquN54SlpU04';
-if(API_KEY){$('key').value=API_KEY;$('setup').style.display='none';if(!CLIENT_ID)$('setup2').style.display='none'}
+if(API_KEY){$('key').value=API_KEY;$('setup').style.display='none'}
 
 const IOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const MOB=IOS||/Android/i.test(navigator.userAgent)||matchMedia('(pointer:coarse)').matches;
@@ -156,7 +156,7 @@ function beginFade(f){
 function fadeEffects(x){
   const{out,inn,f,m}=x;
   if(m!=='none')ac();
-  if(m==='scratch')S.scratch(AC.currentTime+f*.3);
+  if(m==='scratch')yScratch(x);
   if(m==='brake'){[.75,.5,.25].forEach((r,k)=>setTimeout(()=>{try{P[out].setPlaybackRate(r)}catch(e){}},k*180));setTimeout(()=>{try{P[out].setPlaybackRate(1)}catch(e){}},f*1000+300)}
   if(m.startsWith('pad:')){const p=pads.find(q=>q.id===m.slice(4));if(p)setTimeout(()=>firePad(p),f*300)}
   if(m==='backspin')yBackspin(x);
@@ -164,26 +164,32 @@ function fadeEffects(x){
   if(m==='riser')S.riser(AC.currentTime,f);
   if(m==='horn')S.horn(AC.currentTime+f*.5);
 }
-/* YouTube's player never exposes its audio, so a song can't be truly reversed here. These two effects slow/stutter the real
-   song with playback speed and seeks, and layer a synthesized spin/scratch sound on top. studio.html does the real thing. */
+/* These effects scratch the real song. YouTube's player never exposes its audio, so a page can't flip the waveform itself;
+   instead the song is driven by playback speed and rapid seeks (each seek jumps the record back), so everything you hear is the song.
+   studio.html, which plays your own files, reverses the actual waveform. */
 const yRate=(i,r)=>{try{P[i].setPlaybackRate(r)}catch(e){}};
-function yBackspin(x){
-  x.f=Math.min(x.f,2.8);const out=x.out;
-  S.backspin(AC.currentTime+.02,1.5);
-  [.75,.5,.25].forEach((r,k)=>setTimeout(()=>yRate(out,r),k*200));
-  setTimeout(()=>yRate(out,1),x.f*1000+300);
+const yPos=i=>{try{return P[i].getCurrentTime()||0}catch(e){return 0}};
+function ySeq(out,steps,rates){            /* steps: [seconds to jump back, ms to wait]; plays forward a moment, then yanks the record back */
+  let pos=yPos(out),k=0;
+  const run=()=>{if(k>=steps.length)return yRate(out,1);
+    const[j,w]=steps[k],r=rates?rates[k]:1;k++;yRate(out,r);
+    setTimeout(()=>{pos=Math.max(0,pos-j);try{P[out].seekTo(pos,true)}catch(e){}run()},w)};
+  run();
 }
-function yChiki(x){
-  x.f=Math.min(x.f,2.4);const out=x.out;let k=0;
-  S.chiki(AC.currentTime+.02);
-  const step=()=>{
-    if(k++>=3)return yRate(out,1);
-    let c=0;try{c=P[out].getCurrentTime()}catch(e){}
-    yRate(out,2);                                                    /* x2 forward */
-    setTimeout(()=>{try{P[out].seekTo(Math.max(0,c),true)}catch(e){}},150);   /* snap back = x2 backward feel */
-    setTimeout(step,300);
-  };
-  step();
+function yBackspin(x){                     /* record pulled backwards fast, slowing to a stop, then the next song drops in */
+  const steps=[[.45,100],[.45,100],[.4,110],[.35,125],[.3,145],[.22,170],[.15,200],[.1,240]];
+  x.f=.7;x.t0=Date.now()+steps.reduce((a,s)=>a+s[1],0);
+  ySeq(x.out,steps,[1.25,1.25,1.25,1,1,.9,.75,.6]);
+}
+function yChiki(x){                        /* x2 forward, snap back, x2 forward, snap back... three times, then release */
+  const steps=[];for(let k=0;k<6;k++)steps.push([.3,150]);
+  x.f=.9;x.t0=Date.now()+900;
+  ySeq(x.out,steps,steps.map(()=>2));
+}
+function yScratch(x){                      /* longer and shorter strokes on the song, like working a record by hand */
+  const d=[.17,.15,.2,.11,.08,.08,.3],steps=d.map((v,i)=>[v*2*(i%2?1:1.1),v*1000]);
+  x.f=1;x.t0=Date.now()+d.reduce((a,b)=>a+b,0)*1000;
+  ySeq(x.out,steps,d.map(()=>2));
 }
 function stepFade(){
   const x=fd;if(!x)return;const now=Date.now();
@@ -199,7 +205,7 @@ function stepFade(){
     }
     return;
   }
-  const t=Math.min(1,(now-x.t0)/(x.f*1000)),{out,inn}=x;
+  const t=Math.max(0,Math.min(1,(now-x.t0)/(x.f*1000))),{out,inn}=x;
   vol(out,100*Math.cos(t*Math.PI/2));
   vol(inn,100*Math.sin(t*Math.PI/2));
   op(out,1-t);op(inn,t);
@@ -305,7 +311,7 @@ function hardStart(at){
   ac();running=true;paused=false;fading=false;fd=null;pre=null;
   P.forEach(p=>p.stopVideo());
   active=0;vol(0,100);vol(1,0);op(0,1);op(1,0);xt=[0,0];sugg=[0,0];
-  const t=queue[idx];st[0]=at!=null?at:startFor(t);deckVid[0]=t.id;
+  const t=queue[idx];st[0]=at!=null?at:(learned[t.id]!=null?learned[t.id]:0);deckVid[0]=t.id;
   P[0].loadVideoById({videoId:t.id,startSeconds:st[0]});
   onTrack();render();layoutDecks();
   if(IOS){primeDeck(0);primeDeck(1);}
