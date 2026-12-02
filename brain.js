@@ -1,4 +1,10 @@
-/* brain.js: the DJ's judgment. Loads after app.js and vibe.js and wraps their functions; it does not edit them. */
+/* brain.js: the DJ's judgment. Loads after app.js and vibe.js and wraps their functions; it does not edit them.
+   1. Picks the next song from what is coming up, using your taste, artist spacing, energy flow and time of day.
+   2. Chooses each transition (FORCED TO CROSSFADE ONLY).
+   3. Plays loved songs longer and songs you ignore shorter.
+   4. Remembers the queue and the exact second, and restores them when you come back.
+   5. Remembers your Google sign-in and renews it when it expires.
+   6. STRICT GENRE & TEMPERATURE LOCK: Keeps the vibe consistent. */
 (()=>{
 const J=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v==null?d:v}catch(e){return d}};
 const W=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -9,103 +15,97 @@ let B=Object.assign({h:{},tags:0,recent:[],lastFx:'',smart:true,src:null},J('adj
 const saveB=()=>W('adjBrain',B);
 let smartOK=B.smart!==false,SRC=B.src;
 
-const HI=/remix|club|dance|party|banger|amapiano|afrobeat|dancehall|hype|trap|drill|bass|edm|house|hip.?hop|turn up|bounce|gbedu|street|freestyle/i;
-const LO=/slowed|acoustic|lo-?fi|sad|piano|ballad|chill|sleep|calm|unplugged|instrumental|reverb|romantic|love song|worship|gospel/i;
+// --- EXPANDED ENERGY DETECTION (Covers Hip Hop, R&B, Soul, Gospel, Amapiano, etc.) ---
+const HI=/remix|club|dance|party|banger|amapiano|afrobeat|dancehall|hype|trap|drill|bass|edm|house|hip.?hop|rap|turn up|bounce|gbedu|street|freestyle|praise|upbeat|fast|energetic|workout|jump/i;
+const LO=/slowed|acoustic|lo-?fi|sad|piano|ballad|chill|sleep|calm|unplugged|instrumental|reverb|romantic|love song|worship|gospel|down solo|soul|r&b|rnb|relax|soft|slow|ambient/i;
 const en=t=>{const s=t?(t.title||'')+' '+(t.ch||''):'';return(HI.test(s)?1:0)-(LO.test(s)?1:0)};
+
 let TC=null,TCt=0;
 const taste=()=>{const n=Date.now();if(!TC||n-TCt>2000){TC=J('adj_taste',{tr:{},ar:{}});TCt=n}return TC};
 const score=(T,t)=>((T.tr||{})['yt'+t.id]||0)+.6*((T.ar||{})[ak(t)]||0);
 
+// --- GENRE & TEMPERATURE BOUNCER ---
 const isGospel = t => /gospel|worship|praise|christian|jesus/i.test((t?.title||'') + ' ' + (t?.ch||''));
 const isAmapiano = t => /amapiano|yanos|log drum/i.test((t?.title||'') + ' ' + (t?.ch||''));
 
 function smartPick(){
   if(!smartOK||pre||queue.length<3||idx+2>=queue.length)return;
   if(radioOn)return;                                                     
-  const T=taste(),cur=queue[idx],hr=B.h[bucket()]||{},rec=J('adjRecent',[]).map(r=>r.id),ca=ak(cur),ce=en(cur);
+  const T=taste(),cur=queue[idx],hr=B.h[bucket()]||{},rec=J('adjRecent',[]).map(r=>r.id),ca=ak(cur);
   
+  // Get the exact energy and genre of the current song
+  const ce = en(cur); 
   const curGospel = isGospel(cur);
   const curAmapiano = isAmapiano(cur);
 
+  // 1. CLEANUP QUEUE: Kick out disliked songs AND songs with the wrong energy/genre
   for(let i=Math.min(queue.length,idx+9)-1;i>idx;i--){
     const t = queue[i];
-    if(((T.tr||{})['yt'+t.id]||0)<=-4) {
-        queue.splice(i,1); 
-    }
-    else if(curGospel && !isGospel(t)) {
-        queue.splice(i,1); 
-    }
-    else if(curAmapiano && !isAmapiano(t)) {
+    const te = en(t);
+    const tGospel = isGospel(t);
+    const tAmapiano = isAmapiano(t);
+    
+    if(((T.tr||{})['yt'+t.id]||0)<=-4 || 
+       (curGospel && !tGospel) ||
+       (curAmapiano && !tAmapiano) ||
+       Math.abs(te - ce) >= 2) {
         queue.splice(i,1); 
     }
   }   
   
+  // 2. SCORE & PICK: Heavily penalize any temperature jumps
   let best=-1,bs=-1e9;
   for(let i=idx+1;i<Math.min(queue.length,idx+9);i++){
     const t=queue[i],a=ak(t);let s=score(T,t);
+    const te = en(t);
     
-    if(curGospel && !isGospel(t)) s -= 9999;
-    if(curAmapiano && !isAmapiano(t)) s -= 9999;
+    // Temperature Lock Penalties
+    if (Math.abs(te - ce) >= 2) s -= 9999; 
+    if (Math.abs(te - ce) === 1) s -= 50; 
 
     s+=Math.min(3,(hr[a]||0)*.4);                                         
     if(same(a,ca))s-=4;else if(a&&B.recent.slice(-3).includes(a.toLowerCase()))s-=2;   
     if(rec.includes(t.id))s-=3;                                           
-    s-=1.5*Math.max(0,Math.abs(en(t)-ce)-1);                              
     s+=Math.random()*1.5;                                                 
     if(s>bs){bs=s;best=i}
   }
   if(best>idx+1){const[t]=queue.splice(best,1);queue.splice(idx+1,0,t)}
 }
-const _w=window.warmNext;
-window.warmNext=function(dir=1,at=null){if(dir===1&&at==null){try{smartPick()}catch(e){}try{tempoPick()}catch(e){}}return _w.call(this,dir,at)};
-const _ot=window.onTrack;
-window.onTrack=function(){
-  const r=_ot.apply(this,arguments);
-  try{metaAhead()}catch(e){}
-  try{const t=queue[idx],a=t&&ak(t);if(a){const h=B.h[bucket()]=B.h[bucket()]||{};h[a]=(h[a]||0)+1;
-    const ks=Object.keys(h);if(ks.length>80)ks.sort((x,y)=>h[x]-h[y]).slice(0,20).forEach(k=>delete h[k]);
-    B.recent=[...B.recent.slice(-5),a.toLowerCase()];saveB()}}catch(e){}
-  return r;
-};
-const setSmart=v=>{smartOK=v;B.smart=v;saveB()};
-const wrap=(name,fn)=>{const o=window[name];window[name]=function(){return fn.call(this,o,arguments)}};
-wrap('playQs',(o,a)=>{setSmart(true);SRC={k:'mix',q:a[0]};B.src=SRC;window.__rt=null;return o.apply(null,a)});
-wrap('startRadio',(o,a)=>{setSmart(true);SRC={k:'radio'};B.src=SRC;window.__rt=null;return o.apply(null,a)});
-wrap('addLinks',(o,a)=>{setSmart(false);SRC={k:'link',v:($('urls')||{}).value||''};B.src=SRC;window.__rt=null;return o.apply(null,a)});
 
+// --- BPM / TEMPO MATCHING ---
 const BPMS=[[/sped up|nightcore|speed up/i,135],[/slowed|reverb|acoustic|unplugged|ballad|piano|lo-?fi|chill|sleep|sad|romantic|slow jam|soaking/i,76],[/drill|trap|grime/i,138],[/house|edm|club mix|techno/i,126],[/amapiano|log drum/i,112],
   [/kidandali|gengetone|afro ?swing|afrobeats?|afropop|bongo flava|highlife|naija/i,102],[/dancehall/i,100],[/hip.?hop|\brap\b/i,92],[/r&b|rnb|soul/i,84],[/reggae/i,80],[/worship/i,74],[/praise/i,100],[/gospel|christian/i,90],[/pop/i,108]];
 const bpmEst=t=>{const x=meta[t.id],h=[t.title,t.ch,...(x?[...x.tags,...x.topics]:[])].join(' | ');let b=100;for(const[r,v]of BPMS)if(r.test(h)){b=v;break}if(/remix|party|banger|hype|turn up/i.test(h))b+=10;return b};
 const tierOf=t=>{const b=bpmEst(t);return b<92?0:b>118?2:1};
 window.tierOf=tierOf;
+
 function tempoPick(){
   if(!djOn||!smartOK||pre||queue.length<3||idx+1>=queue.length)return;
   
   const cur = queue[idx];
-  const curGospel = isGospel(cur);
-  const curAmapiano = isAmapiano(cur);
-  
   const curTier = tierOf(cur);
+  const ce = en(cur);
   let best = -1, bd = 9;
   
   for(let i=idx+1;i<queue.length;i++){
     const t = queue[i];
     
-    if(curGospel && !isGospel(t)) continue;
-    if(curAmapiano && !isAmapiano(t)) continue;
+    // Skip if it breaks the energy rule
+    if (Math.abs(en(t) - ce) >= 2) continue; 
 
     const d = Math.abs(tierOf(t)-curTier);
     if(d<bd){bd=d;best=i;if(d===0)break}
   }
   if(best>idx+1){const[t]=queue.splice(best,1);queue.splice(idx+1,0,t)}
 }
+
 let mfBusy=false;
 async function metaAhead(){                                   
   if(mfBusy)return;mfBusy=true;
   try{const ids=queue.slice(idx,idx+45).map(t=>t.id).filter(id=>!meta[id]);if(ids.length)(await details(ids)).forEach(x=>meta[x.id]=x)}catch(e){}finally{mfBusy=false}
 }
 
-// --- FORCED CROSSFADE OVERRIDE ---
+// --- FORCED CROSSFADE OVERRIDE & LEARNING ---
 const _bf=window.beginFade;
 window.beginFade=function(f){
   const sel=$('fx');let restore=null;
@@ -114,11 +114,11 @@ window.beginFade=function(f){
       const cur = queue[idx];
       const next = queue[pre.i];
       
-      const curGospel = isGospel(cur);
-      const curAmapiano = isAmapiano(cur);
+      const ce = en(cur), te = en(next);
       
-      if ((curGospel && !isGospel(next)) || (curAmapiano && !isAmapiano(next))) {
-          say('Skipped a mismatched song to keep the vibe.', [], 3000);
+      // EMERGENCY ABORT: If it tries to jump temperatures, cancel the mix and skip
+      if (Math.abs(te - ce) >= 2) {
+          say('Skipped a song with the wrong temperature.', [], 3000);
           idx = pre.i; 
           pre = null;
           fading = false;
@@ -127,8 +127,10 @@ window.beginFade=function(f){
       }
 
       restore=sel.value;
+      // FORCE SMOOTH CROSSFADE
       sel.value='blend'; 
       
+      // LEARNED BEHAVIOR: Use manual crossfade speed if available
       const T = J('adj_taste', {});
       if (T.sw && T.sw > 1) {
           f = T.sw; 
@@ -140,6 +142,18 @@ window.beginFade=function(f){
     }
   }catch(e){}
   try{return _bf.call(this,f)}finally{if(restore!==null)sel.value=restore}
+};
+
+const _w=window.warmNext;
+window.warmNext=function(dir=1,at=null){if(dir===1&&at==null){try{smartPick()}catch(e){}try{tempoPick()}catch(e){}}return _w.call(this,dir,at)};
+const _ot=window.onTrack;
+window.onTrack=function(){
+  const r=_ot.apply(this,arguments);
+  try{metaAhead()}catch(e){}
+  try{const t=queue[idx],a=t&&ak(t);if(a){const h=B.h[bucket()]=B.h[bucket()]||{};h[a]=(h[a]||0)+1;
+    const ks=Object.keys(h);if(ks.length>80)ks.sort((x,y)=>h[x]-h[y]).slice(0,20).forEach(k=>delete h[k]);
+    B.recent=[...B.recent.slice(-5),a.toLowerCase()];saveB()}}catch(e){}
+  return r;
 };
 
 const _lf=window.limitFor;
