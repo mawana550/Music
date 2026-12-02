@@ -81,7 +81,15 @@ window.beginFade=function(f){
       restore=sel.value;
       // FORCE SMOOTH CROSSFADE
       sel.value='blend'; 
-      f=Math.max(f||8, 8); 
+      
+      // LEARNED BEHAVIOR: Use manual crossfade speed if available
+      const T = J('adj_taste', {});
+      if (T.sw && T.sw > 1) {
+          f = T.sw; // Use the exact crossfade time you taught it!
+      } else {
+          f = Math.max(f||8, 8); 
+      }
+      
       say('Crossfade + Sound Effect',[],2000);
     }
   }catch(e){}
