@@ -299,10 +299,49 @@ input[type=range].eq-slider::-webkit-slider-thumb{-webkit-appearance:none;width:
   #bQ{display:grid!important}
 }
 
-/* ---------- download button (design only for now) ---------- */
-.dl-btn{position:absolute;bottom:20px;right:70px;z-index:50;background:rgba(14,6,22,.66);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
-  border:1px solid rgba(255,255,255,.22);color:#fff;border-radius:50%;width:48px;height:48px;display:grid;place-items:center;cursor:pointer;padding:0;
-  box-shadow:0 10px 24px -8px rgba(0,0,0,.75),0 0 22px -6px var(--c1);transition:transform .2s cubic-bezier(.3,1.6,.5,1),background .3s}
-.dl-btn:hover{background:rgba(255,255,255,.15);transform:scale(1.1)}
-.dl-btn:active{transform:scale(.9)}
-.dl-btn svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+/* Download Button Additions */
+.dl-btn {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  z-index: 10;
+  background: rgba(14, 6, 22, 0.66);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #fff;
+  border-radius: 50%;
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 10px 24px -8px rgba(0, 0, 0, 0.75), 0 0 22px -6px var(--c1);
+  transition: transform 0.2s cubic-bezier(0.3, 1.6, 0.5, 1), background 0.3s;
+}
+.dl-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+  transform: scale(1.1);
+}
+.dl-btn:active {
+  transform: scale(0.9);
+}
+.dl-btn svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.dl-btn.loading {
+  pointer-events: none;
+  opacity: 0.7;
+}
+.dl-btn.loading svg {
+  animation: spinDl 1s linear infinite;
+}
+@keyframes spinDl {
+  100% { transform: rotate(360deg); }
+}
