@@ -15,32 +15,77 @@ const SEARCH_BUTTON_SELECTOR   = '#searchButton';       // The search button on 
 const FIRST_RESULT_SELECTOR    = '.result:first-child'; // The container for the first search result
 const DOWNLOAD_BUTTON_SELECTOR = '.downloadBtn';        // The download button inside the first result
 const RESULT_WAIT_MS           = 15000;                 // Time to wait for results
+const DOWNLOAD_WAIT_MS         = 60000;                 // Time to wait for file download
 // ------------------------------------------------------
 
+const PORT = process.env.PORT || 3000;
 const DOWNLOAD_DIR = path.join(__dirname, 'downloads');
-if (!fs.existsSync(DOWNLOAD_DIR)) fs.mkdirSync(DOWNLOAD_DIR);
+
+if (!fs.existsSync(DOWNLOAD_DIR)) {
+  fs.mkdirSync(DOWNLOAD_DIR, { recursive: true });
+}
+
+// Prevent overlapping browser launches from exceeding Render memory limits
+let isBusy = false;
+
+app.get('/health', (req, res) => {
+  res.status(200).json({ ok: true });
+});
 
 app.post('/fetch', async (req, res) => {
   const { link } = req.body;
-  if (!link) return res.status(400).json({ error: 'link is required' });
+  if (!link || typeof link !== 'string') {
+    return res.status(400).json({ error: 'link is required' });
+  }
 
+  if (isBusy) {
+    return res.status(429).json({ error: 'Server is busy processing another request. Try again shortly.' });
+  }
+
+  isBusy = true;
   let browser;
+
   try {
-    browser = await puppeteer.launch({ headless: 'new' }); // Change to false to watch it work
+    browser = await puppeteer.launch({
+      headless: true,
+      args: [
+        '--no-sandbox',
+        '--disable-setuid-sandbox',
+        '--disable-dev-shm-usage',
+        '--no-zygote',
+        '--single-process'
+      ]
+    });
+
     const page = await browser.newPage();
-    
-    // Tell Puppeteer where to save downloads
+    page.setDefaultTimeout(RESULT_WAIT_MS);
+
+    // Block heavy non-essential assets to save memory and speed up page loads
+    await page.setRequestInterception(true);
+    page.on('request', (request) => {
+      const type = request.resourceType();
+      if (type === 'image' || type === 'media' || type === 'font') {
+        request.abort();
+      } else {
+        request.continue();
+      }
+    });
+
+    // Tell Chromium where to save downloaded files
     const client = await page.createCDPSession();
-    await client.send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: DOWNLOAD_DIR });
+    await client.send('Page.setDownloadBehavior', {
+      behavior: 'allow',
+      downloadPath: DOWNLOAD_DIR
+    });
 
     // 1. Go to the target site
-    await page.goto(TARGET_SITE, { waitUntil: 'networkidle2' });
+    await page.goto(TARGET_SITE, { waitUntil: 'domcontentloaded' });
 
     // 2. Type the link into the search bar
     await page.waitForSelector(SEARCH_INPUT_SELECTOR);
     await page.click(SEARCH_INPUT_SELECTOR, { clickCount: 3 });
     await page.keyboard.press('Backspace');
-    await page.type(SEARCH_INPUT_SELECTOR, link);
+    await page.type(SEARCH_INPUT_SELECTOR, link.trim());
 
     // 3. Click search
     await page.click(SEARCH_BUTTON_SELECTOR);
@@ -54,43 +99,67 @@ app.post('/fetch', async (req, res) => {
       { timeout: RESULT_WAIT_MS }
     );
 
-    // Start watching for the new file before we click
-    const downloadPromise = waitForNewDownload(DOWNLOAD_DIR, 60000);
-    
+    // Snapshot existing files before clicking download
+    const beforeFiles = new Set(fs.readdirSync(DOWNLOAD_DIR));
+
     // 6. Click the download button
     await downloadBtn.click();
 
-    // 7. Wait for the file to finish downloading
-    const filePath = await downloadPromise;
+    // 7. Wait for the new file to finish downloading
+    const filePath = await waitForNewDownload(DOWNLOAD_DIR, beforeFiles, DOWNLOAD_WAIT_MS);
     const fileName = path.basename(filePath);
 
     // 8. Send the download URL back to the frontend
-    res.json({ success: true, file: fileName, downloadUrl: `/download/${encodeURIComponent(fileName)}` });
+    res.json({
+      success: true,
+      file: fileName,
+      downloadUrl: `/download/${encodeURIComponent(fileName)}`
+    });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: err.message });
+    console.error('Fetch error:', err);
+    res.status(500).json({ error: err.message || 'Failed to fetch file' });
   } finally {
-    if (browser) await browser.close();
+    if (browser) {
+      await browser.close().catch(() => {});
+    }
+    isBusy = false;
   }
 });
 
-// Serve the downloaded file back to the user
+// Serve the downloaded file and remove it afterward to keep container disk clean
 app.get('/download/:file', (req, res) => {
-  const filePath = path.join(DOWNLOAD_DIR, req.params.file);
-  if (!fs.existsSync(filePath)) return res.status(404).send('Not found');
-  res.download(filePath);
+  const safeName = path.basename(req.params.file);
+  const filePath = path.join(DOWNLOAD_DIR, safeName);
+
+  if (!fs.existsSync(filePath)) {
+    return res.status(404).send('Not found');
+  }
+
+  res.download(filePath, safeName, (err) => {
+    if (err && !res.headersSent) {
+      res.status(500).send('Error downloading file');
+    }
+    fs.unlink(filePath, () => {});
+  });
 });
 
-// Helper: Wait for a new file to appear in the folder
-function waitForNewDownload(dir, timeout = 60000) {
-  const before = new Set(fs.readdirSync(dir));
+// Helper: Wait for a brand-new completed file in DOWNLOAD_DIR
+function waitForNewDownload(dir, beforeFiles, timeout = 60000) {
   return new Promise((resolve, reject) => {
     const start = Date.now();
+
     const interval = setInterval(() => {
-      const newFiles = fs.readdirSync(dir).filter(f => !before.has(f) && !f.endsWith('.crdownload'));
-      if (newFiles.length > 0) {
+      const entries = fs.readdirSync(dir);
+      const completedFiles = entries.filter(
+        (f) =>
+          !beforeFiles.has(f) &&
+          !f.endsWith('.crdownload') &&
+          !f.endsWith('.tmp')
+      );
+
+      if (completedFiles.length > 0) {
         clearInterval(interval);
-        resolve(path.join(dir, newFiles[0]));
+        resolve(path.join(dir, completedFiles[0]));
       } else if (Date.now() - start > timeout) {
         clearInterval(interval);
         reject(new Error('Download timed out'));
@@ -99,4 +168,6 @@ function waitForNewDownload(dir, timeout = 60000) {
   });
 }
 
-app.listen(3000, () => console.log('Download server running on http://localhost:3000'));
+app.listen(PORT, () => {
+  console.log(`Download server running on port ${PORT}`);
+});
