@@ -345,28 +345,27 @@ input[type=range].eq-slider::-webkit-slider-thumb{-webkit-appearance:none;width:
 @keyframes spinDl {
   100% { transform: rotate(360deg); }
 }
-/* --- MANUAL DJ STYLES --- */
+/* --- MANUAL DJ VINYL STYLES --- */
 .dj-disc { transition: transform 0.1s linear; }
-.dj-disc.spinning { animation: spin-disc 2s linear infinite; }
+.dj-disc.spinning { animation: spin-disc 1.8s linear infinite; }
 .dj-disc.paused { animation-play-state: paused; }
 
 @keyframes spin-disc {
   100% { transform: rotate(360deg); }
 }
 
-/* Vertical crossfader track */
+/* Custom Crossfader */
 #crossfader {
   -webkit-appearance: none;
-  background: rgba(255,255,255,0.1);
-  border-radius: 10px;
   outline: none;
 }
 #crossfader::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 30px;
+  width: 20px;
   height: 40px;
-  border-radius: 5px;
-  background: var(--c1);
+  border-radius: 4px;
+  background: #eee;
   cursor: pointer;
-  box-shadow: 0 0 10px var(--c1);
+  border: 2px solid #111;
+  box-shadow: 0 2px 5px rgba(0,0,0,0.5);
 }
