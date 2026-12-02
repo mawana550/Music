@@ -961,41 +961,36 @@ addEventListener('keydown',e=>{
 
 setVideo(false);render();showHome();
 
-/* --- Download Button Feature --- */
+/* --- DOWNLOAD BUTTON FEATURE (DIRECT TO USER) --- */
 (function initDownloadButton() {
-  // 1. Create the button and add it to the bottom-right of the playing box
   const dlBtn = document.createElement('button');
   dlBtn.className = 'dl-btn';
   dlBtn.title = 'Download this file';
   dlBtn.innerHTML = `<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
   
-  // Attach it to the video/poster box container
   const box = $('box');
   if (box) box.appendChild(dlBtn);
 
-  // 2. Track the current song ID/URL so we know what to send to the server
   let currentTargetLink = '';
   
-  // Hook into the app's existing `setNow` function to know when the song changes
+  // Hook into setNow to know what song is currently playing
   const originalSetNow = window.setNow;
   window.setNow = function(t) {
     originalSetNow.apply(this, arguments);
-    // Note: Change this to whatever specific link/ID you need to send to the backend
-    // Right now it sends the YouTube link. If you need the original file URL, extract it here.
-    currentTargetLink = 'https://www.youtube.com/watch?v=' + t.id; 
+    currentTargetLink = t.title; // Send the song title to the server to search
   };
 
-  // 3. Handle the click event
   dlBtn.addEventListener('click', async () => {
     if (!currentTargetLink) return alert('No song is currently playing.');
 
-    // Set loading state
     dlBtn.classList.add('loading');
-    dlBtn.innerHTML = `<svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`; // Loading spinner
+    dlBtn.innerHTML = `<svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`;
 
     try {
-      // Send the link to your Node.js backend
-      const response = await fetch('http://localhost:3000/fetch', {
+      // IMPORTANT: Put your actual Render URL here! (e.g., https://my-app.onrender.com/fetch)
+      const SERVER_URL = 'https://your-app-name.onrender.com/fetch'; 
+
+      const response = await fetch(SERVER_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ link: currentTargetLink })
@@ -1003,22 +998,23 @@ setVideo(false);render();showHome();
 
       const data = await response.json();
 
-      if (data.success) {
-        // Trigger the download for the user
+      if (data.success && data.url) {
+        // Create a temporary link to force the browser to download the file
         const a = document.createElement('a');
-        a.href = 'http://localhost:3000' + data.downloadUrl;
-        a.download = data.file;
+        a.href = data.url;
+        // a.download = 'song.mp3'; // Optional: forces a specific filename
+        a.target = '_blank'; // Opens in a new tab if the browser wants to play it instead
         document.body.appendChild(a);
         a.click();
         a.remove();
-        say('Download started!', [], 3000);
+        
+        say('Download started on your device!', [], 3000);
       } else {
-        say('Download failed: ' + data.error, [], 4000);
+        say('Error: ' + (data.error || 'Could not find link'), [], 4000);
       }
     } catch (err) {
-      say('Could not reach the download server. Is it running?', [], 4000);
+      say('Could not reach the download server.', [], 4000);
     } finally {
-      // Reset button state
       dlBtn.classList.remove('loading');
       dlBtn.innerHTML = `<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
     }
