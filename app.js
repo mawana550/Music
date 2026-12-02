@@ -997,40 +997,62 @@ setVideo(false);render();showHome();
   const closeBtn = $('closeMan');
   
   let manMixStart = null;
-  let activeDeck = 0;
+  let deckState = { 
+    0: { id: null, playing: false }, 
+    1: { id: null, playing: false } 
+  };
+
+  // Populate the dropdowns with the current Auto DJ queue
+  function fillSelects() {
+    const options = queue.map((t, i) => `<option value="${i}">${esc(t.title)}</option>`).join('');
+    $('selectA').innerHTML = `<option value="">-- Select Track for Deck A --</option>` + options;
+    $('selectB').innerHTML = `<option value="">-- Select Track for Deck B --</option>` + options;
+  }
 
   manBtn.onclick = () => {
     djUI.style.display = 'flex';
-    if (running) {
-      activeDeck = 0;
+    fillSelects();
+    
+    // If Auto DJ is already playing, route the current song to Deck A
+    if (running && queue[idx]) {
+      deckState[0] = { id: queue[idx].id, playing: true };
       $('songA').textContent = queue[idx].title;
-      $('songB').textContent = pre ? queue[pre.i].title : 'No track loaded';
-      $('crossfader').value = 0;
-      updateCrossfader(0);
       $('discA').classList.add('spinning');
-      $('discB').classList.remove('spinning');
+      $('playA').innerHTML = `<svg viewBox="0 0 24 24" style="width:36px; height:36px; fill:#fff;"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>`; // Show Pause icon
+    } else {
+      $('songA').textContent = 'No track loaded';
+      $('discA').classList.remove('spinning');
     }
+    
+    $('songB').textContent = 'No track loaded';
+    $('discB').classList.remove('spinning');
+    $('crossfader').value = 0;
+    updateCrossfader(0);
   };
 
   closeBtn.onclick = () => {
     djUI.style.display = 'none';
+    // Reset volumes back to normal for Auto DJ
     vol(0, 100);
     vol(1, 0);
   };
 
+  // 1. Crossfader Logic
   function updateCrossfader(val) {
     const aVol = 100 - val;
     const bVol = val;
     vol(0, aVol);
     vol(1, bVol);
-    $('deckA').style.opacity = 0.5 + (aVol / 200);
-    $('deckB').style.opacity = 0.5 + (bVol / 200);
+    
+    $('deckA').style.opacity = 0.4 + (aVol / 100 * 0.6);
+    $('deckB').style.opacity = 0.4 + (bVol / 100 * 0.6);
   }
 
   $('crossfader').oninput = (e) => {
     const val = parseInt(e.target.value);
     updateCrossfader(val);
     
+    // LEARNING: Track how fast you move the fader
     if (!manMixStart) manMixStart = Date.now();
     const timeTaken = Date.now() - manMixStart;
     
@@ -1044,56 +1066,86 @@ setVideo(false);render();showHome();
     if (e.target.value == 0 || e.target.value == 100) manMixStart = null;
   };
 
-  function toggleDeck(deckIndex) {
-    const disc = deckIndex === 0 ? $('discA') : $('discB');
+  // 2. Load Tracks into Decks
+  function loadTrackToDeck(deckIndex, queueIndex) {
+    const track = queue[queueIndex];
+    if (!track) return;
+
+    // Pause whatever is currently playing on the decks
+    P[0].pauseVideo();
+    P[1].pauseVideo();
+
+    // Load into the YouTube player (Deck 0 is player A, Deck 1 is player B)
+    P[deckIndex].loadVideoById({ videoId: track.id, startSeconds: 0 });
     
-    if (deckIndex === activeDeck) {
-      P[activeDeck].pauseVideo();
-      disc.classList.add('paused');
+    deckState[deckIndex] = { id: track.id, playing: false };
+    
+    // Update UI
+    const titleEl = deckIndex === 0 ? $('songA') : $('songB');
+    titleEl.textContent = track.title;
+    
+    const disc = deckIndex === 0 ? $('discA') : $('discB');
+    disc.classList.remove('spinning');
+    
+    const playBtn = deckIndex === 0 ? $('playA') : $('playB');
+    playBtn.innerHTML = `<svg viewBox="0 0 24 24" style="width:36px; height:36px; fill:#fff;"><path d="M7 4v16l13-8z"/></svg>`;
+  }
+
+  $('loadBtnA').onclick = () => {
+    const val = $('selectA').value;
+    if (val !== '') loadTrackToDeck(0, parseInt(val));
+  };
+
+  $('loadBtnB').onclick = () => {
+    const val = $('selectB').value;
+    if (val !== '') loadTrackToDeck(1, parseInt(val));
+  };
+
+  // 3. Play/Pause Logic for Decks
+  function toggleDeck(deckIndex) {
+    const isPlaying = P[deckIndex].getPlayerState() === 1;
+    
+    if (isPlaying) {
+      P[deckIndex].pauseVideo();
     } else {
-      P[activeDeck].pauseVideo();
-      activeDeck = deckIndex;
-      P[activeDeck].playVideo();
-      $('discA').classList.toggle('spinning', activeDeck === 0);
-      $('discB').classList.toggle('spinning', activeDeck === 1);
-      $('discA').classList.remove('paused');
-      $('discB').classList.remove('paused');
+      // Pause the other deck if it's playing (optional, but good for mixing)
+      // P[1-deckIndex].pauseVideo(); 
+      P[deckIndex].playVideo();
     }
   }
 
   $('playA').onclick = () => toggleDeck(0);
   $('playB').onclick = () => toggleDeck(1);
 
+  // Keep UI animations in sync with player state
   setInterval(() => {
     if (djUI.style.display === 'none') return;
     try {
+      // Deck A
       const stateA = P[0].getPlayerState();
-      if (stateA === 1) $('discA').classList.add('spinning');
-      else $('discA').classList.remove('spinning');
+      const btnA = $('playA');
+      if (stateA === 1) { // Playing
+        $('discA').classList.add('spinning');
+        btnA.innerHTML = `<svg viewBox="0 0 24 24" style="width:36px; height:36px; fill:#fff;"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>`;
+      } else {
+        $('discA').classList.remove('spinning');
+        btnA.innerHTML = `<svg viewBox="0 0 24 24" style="width:36px; height:36px; fill:#fff;"><path d="M7 4v16l13-8z"/></svg>`;
+      }
 
+      // Deck B
       const stateB = P[1].getPlayerState();
-      if (stateB === 1) $('discB').classList.add('spinning');
-      else $('discB').classList.remove('spinning');
+      const btnB = $('playB');
+      if (stateB === 1) { // Playing
+        $('discB').classList.add('spinning');
+        btnB.innerHTML = `<svg viewBox="0 0 24 24" style="width:36px; height:36px; fill:#fff;"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>`;
+      } else {
+        $('discB').classList.remove('spinning');
+        btnB.innerHTML = `<svg viewBox="0 0 24 24" style="width:36px; height:36px; fill:#fff;"><path d="M7 4v16l13-8z"/></svg>`;
+      }
     } catch(e) {}
-  }, 500);
+  }, 300);
 
-  $('loadA').onclick = () => {
-    warmNext(1);
-    setTimeout(() => {
-      $('songB').textContent = queue[pre.i] ? queue[pre.i].title : 'Empty';
-      $('songA').textContent = queue[idx].title;
-    }, 1000);
-  };
-  
-  $('loadB').onclick = () => {
-    const temp = idx;
-    idx = pre ? pre.i : idx;
-    pre = { i: temp, inn: 1-active };
-    $('songA').textContent = queue[idx].title;
-    $('songB').textContent = queue[pre.i].title;
-    hardStart();
-  };
-
+  // 4. Master Volume
   $('masterVol').oninput = (e) => {
     const v = parseInt(e.target.value);
     const crossVal = parseInt($('crossfader').value);
@@ -1101,6 +1153,17 @@ setVideo(false);render();showHome();
     vol(1, crossVal * (v / 100));
   };
 
+  // 5. Tempo Control (Playback Rate)
+  $('tempoA').oninput = (e) => {
+    const rate = 1 + (parseInt(e.target.value) / 100);
+    try { P[0].setPlaybackRate(rate); } catch(e) {}
+  };
+  $('tempoB').oninput = (e) => {
+    const rate = 1 + (parseInt(e.target.value) / 100);
+    try { P[1].setPlaybackRate(rate); } catch(e) {}
+  };
+
+  // 6. Record / Learn Button
   $('recordMix').onclick = () => {
     let history = JSON.parse(localStorage.getItem('adjManualMixHistory') || '[]');
     
@@ -1113,8 +1176,9 @@ setVideo(false);render();showHome();
     history.forEach(h => totalTime += h.duration);
     const avgCrossfadeTime = Math.round((totalTime / history.length) / 1000);
 
+    // Save to the brain
     const T = LS.get('adj_taste', { sw: 0, sb: 0, sz: 0, se: 0 });
-    T.sw = avgCrossfadeTime;
+    T.sw = avgCrossfadeTime; 
     LS.set('adj_taste', T);
 
     say(`DJ Learned! Your average crossfade is ${avgCrossfadeTime} seconds.`, [], 5000);
