@@ -78,8 +78,13 @@
   <div class="row"><input type="text" id="artists" placeholder="Artists, comma separated: Burna Boy, Central Cee"><button class="pri" id="go">Play mix</button></div>
   <div class="chips" id="chips"></div>
   <h3>Paste a link</h3>
-  <div class="row"><input type="text" id="urls" placeholder="A song, YouTube Music or playlist link"><button class="pri" id="rlink">Play link</button><button id="addu">Add</button></div>
-  <small>A playlist link plays that exact playlist in order. A song link starts a radio from that song.</small>
+  <div class="row">
+    <input type="text" id="urls" placeholder="A song, YouTube Music or playlist link">
+    <button class="pri" id="rlink">Play link</button>
+    <button id="addu">Add</button>
+    <button id="dlLink">Download</button>
+  </div>
+  <small id="dlStatus">A playlist link plays that exact playlist in order. A song link starts a radio from that song.</small>
   <div class="row"><button id="liked"></button><button id="myList">My Playlist</button></div>
   <div class="row" id="s2" style="display:none"><button class="pri" id="signin2">Sign in with Google</button></div>
   <details id="setup" open><summary>YouTube API key</summary><div class="row"><input type="text" id="key" placeholder="YouTube API key"></div></details>
@@ -167,5 +172,54 @@
 <script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));</script>
 <script src="https://www.youtube.com/iframe_api"></script>
 <script src="https://accounts.google.com/gsi/client" async></script>
+<script>
+(() => {
+  const dlBtn = document.getElementById('dlLink');
+  const urlInput = document.getElementById('urls');
+  const statusEl = document.getElementById('dlStatus');
+
+  if (!dlBtn || !urlInput) return;
+
+  dlBtn.addEventListener('click', async () => {
+    const link = urlInput.value.trim();
+    if (!link) {
+      if (statusEl) statusEl.textContent = 'Paste a link first before downloading.';
+      return;
+    }
+
+    dlBtn.disabled = true;
+    const prevText = dlBtn.textContent;
+    dlBtn.textContent = 'Fetching...';
+    if (statusEl) statusEl.textContent = 'Contacting server and fetching file...';
+
+    try {
+      const response = await fetch('/fetch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ link })
+      });
+
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || 'Download failed');
+      }
+
+      if (statusEl) statusEl.textContent = `Ready: ${data.file}`;
+
+      const a = document.createElement('a');
+      a.href = data.downloadUrl;
+      a.download = data.file || '';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } catch (err) {
+      if (statusEl) statusEl.textContent = `Error: ${err.message}`;
+    } finally {
+      dlBtn.disabled = false;
+      dlBtn.textContent = prevText;
+    }
+  });
+})();
+</script>
 </body>
 </html>
