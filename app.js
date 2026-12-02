@@ -360,3 +360,157 @@ input[type=range].eq-slider::-webkit-slider-thumb{-webkit-appearance:none;width:
     }
   });
 })();
+
+/* --- MANUAL DJ MODE & LEARNING --- */
+(function initManualDJ() {
+  const manBtn = $('bMan');
+  const djUI = $('manualDJ');
+  const closeBtn = $('closeMan');
+  
+  let manMixStart = null;
+  let activeDeck = 0; // 0 = A, 1 = B
+
+  // 1. Open/Close Manual Mode
+  manBtn.onclick = () => {
+    djUI.style.display = 'flex';
+    // Start playing current track on Deck A
+    if (running) {
+      activeDeck = 0;
+      $('songA').textContent = queue[idx].title;
+      $('songB').textContent = pre ? queue[pre.i].title : 'No track loaded';
+      $('crossfader').value = 0;
+      updateCrossfader(0);
+      $('discA').classList.add('spinning');
+      $('discB').classList.remove('spinning');
+    }
+  };
+
+  closeBtn.onclick = () => {
+    djUI.style.display = 'none';
+    // Hand control back to Auto DJ logic
+    vol(0, 100); // Reset deck volumes
+    vol(1, 0);
+  };
+
+  // 2. Crossfader Logic (Controls volume between decks)
+  function updateCrossfader(val) {
+    // val is 0 to 100. 0 = Deck A max, 100 = Deck B max.
+    const aVol = 100 - val;
+    const bVol = val;
+    
+    vol(0, aVol);
+    vol(1, bVol);
+    
+    // Opacity visual cues
+    $('deckA').style.opacity = 0.5 + (aVol / 200);
+    $('deckB').style.opacity = 0.5 + (bVol / 200);
+  }
+
+  $('crossfader').oninput = (e) => {
+    const val = parseInt(e.target.value);
+    updateCrossfader(val);
+    
+    // LEARNING: Record the crossfade curve
+    if (!manMixStart) manMixStart = Date.now();
+    const timeTaken = Date.now() - manMixStart;
+    
+    // Save to local storage for the brain to learn
+    let mixHistory = JSON.parse(localStorage.getItem('adjManualMixHistory') || '[]');
+    mixHistory.push({ type: 'crossfade', value: val, duration: timeTaken, time: Date.now() });
+    if (mixHistory.length > 50) mixHistory.shift();
+    localStorage.setItem('adjManualMixHistory', JSON.stringify(mixHistory));
+  };
+  
+  // Reset timer when fader returns to 0 or 100
+  $('crossfader').onchange = (e) => {
+    if (e.target.value == 0 || e.target.value == 100) manMixStart = null;
+  };
+
+  // 3. Play/Pause Controls & Disc Animation
+  function toggleDeck(deckIndex) {
+    const disc = deckIndex === 0 ? $('discA') : $('discB');
+    
+    if (deckIndex === activeDeck) {
+      // Pause current
+      P[activeDeck].pauseVideo();
+      disc.classList.add('paused');
+    } else {
+      // Play the other
+      P[activeDeck].pauseVideo();
+      activeDeck = deckIndex;
+      P[activeDeck].playVideo();
+      $('discA').classList.toggle('spinning', activeDeck === 0);
+      $('discB').classList.toggle('spinning', activeDeck === 1);
+      $('discA').classList.remove('paused');
+      $('discB').classList.remove('paused');
+    }
+  }
+
+  $('playA').onclick = () => toggleDeck(0);
+  $('playB').onclick = () => toggleDeck(1);
+
+  // Sync animation with player state
+  setInterval(() => {
+    if (djUI.style.display === 'none') return;
+    try {
+      const stateA = P[0].getPlayerState();
+      if (stateA === 1) $('discA').classList.add('spinning');
+      else $('discA').classList.remove('spinning');
+
+      const stateB = P[1].getPlayerState();
+      if (stateB === 1) $('discB').classList.add('spinning');
+      else $('discB').classList.remove('spinning');
+    } catch(e) {}
+  }, 500);
+
+  // 4. Track Loading
+  $('loadA').onclick = () => {
+    warmNext(1); // Ask system to load next track into Deck B
+    setTimeout(() => {
+      $('songB').textContent = queue[pre.i] ? queue[pre.i].title : 'Empty';
+      $('songA').textContent = queue[idx].title;
+    }, 1000);
+  };
+  
+  $('loadB').onclick = () => {
+    // In a real app, this would be a track browser. Here we just swap the existing players.
+    const temp = idx;
+    idx = pre ? pre.i : idx;
+    pre = { i: temp, inn: 1-active };
+    $('songA').textContent = queue[idx].title;
+    $('songB').textContent = queue[pre.i].title;
+    hardStart(); // Reload the decks with new tracks
+  };
+
+  // 5. Master Volume
+  $('masterVol').oninput = (e) => {
+    const v = parseInt(e.target.value);
+    // Apply to both decks proportionally to crossfader
+    const crossVal = parseInt($('crossfader').value);
+    vol(0, (100 - crossVal) * (v / 100));
+    vol(1, crossVal * (v / 100));
+  };
+
+  // 6. The "Record Mix" / Learning Button
+  $('recordMix').onclick = () => {
+    let history = JSON.parse(localStorage.getItem('adjManualMixHistory') || '[]');
+    
+    if (history.length < 5) {
+      say('Move the crossfader back and forth to teach the DJ!', [], 4000);
+      return;
+    }
+
+    // Analyze the user's manual mixing style
+    let totalTime = 0;
+    history.forEach(h => totalTime += h.duration);
+    const avgCrossfadeTime = Math.round((totalTime / history.length) / 1000);
+
+    // Save as a "Learned Preference" for the Auto DJ
+    const T = LS.get('adj_taste', { sw: 0, sb: 0, sz: 0, se: 0 });
+    T.sw = avgCrossfadeTime; // Save our learned crossfade speed
+    LS.set('adj_taste', T);
+
+    say(`DJ Learned! Your average crossfade is ${avgCrossfadeTime} seconds.`, [], 5000);
+    localStorage.removeItem('adjManualMixHistory'); // Clear session
+  };
+})();
