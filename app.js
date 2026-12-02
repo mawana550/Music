@@ -564,22 +564,26 @@ function composeRadio(P,max){
   return out;
 }
 
-// STRICT radioPool
+// --- STRICT GENRE & TEMPERATURE FILTERING ---
 async function radioPool(seed,m,ext){
   const nm=names(seed),art=artKey(nm.art),yr=new Date().getFullYear(),pr=profile(m);
   const fam=famsOf([m.title,...(m.tags||[]),...(m.topics||[]),m.desc||'',nm.art].join(' | '));
   
+  // 1. Determine the exact genre to search (e.g., "amapiano", "gospel")
   let g=(pr.g[0]||'').trim();
   if(!g&&fam.includes('gospel'))g='gospel worship';
   if(!g)g='songs';
 
   const vary=x=>ext?x+' '+['new','best','top','popular','mix'][Math.random()*5|0]:x;
   
-  const [hits,collabs]=await Promise.all([search(vary(nm.art+' songs'),25,'viewCount').catch(()=>[]),search(nm.art+' feat ft collaboration',20).catch(()=>[])]);
+  // 2. Get artist hits and collaborations
+  const [hits,collabs]=await Promise.all([search(vary(nm.art+' songs'),25,'viewCount').catch(()=>[]),search(vary(nm.art+' feat ft collaboration',20).catch(()=>[])]);
   const mine=uniq([...hits,...collabs]).filter(t=>byArt(t,art));
   
+  // 3. Determine the seed's region
   const rc=await regionFor(m,mine.filter(t=>!isCollab(t))), R0=CTRY[rc];
   
+  // REGIONAL STRICTNESS LOGIC
   let hubQuery = null;
   if (R0) {
       if (['US', 'GB', 'CA', 'AU'].includes(rc) && (g.toLowerCase().includes('gospel') || g.toLowerCase().includes('worship'))) {
@@ -591,6 +595,7 @@ async function radioPool(seed,m,ext){
       }
   }
 
+  // 4. Build queries
   const qs=[
       R0&&vary(R0[0]+' '+g+' hits'), 
       R0&&vary(R0[1]+' '+g+' songs '+yr), 
@@ -605,25 +610,41 @@ async function radioPool(seed,m,ext){
   let Rg=fresh([...res[0],...res[1]]), Ng=fresh(res[2]), Sm=fresh([...res[3],...res[4]]);
   const taken=new Set([...Rg,...Ng].map(t=>t.id));Sm=Sm.filter(t=>!taken.has(t.id));
   
+  // 5. Fetch metadata to verify genres
   const cand=uniq([...Rg,...Ng,...Sm]).map(t=>t.id).filter(id=>!meta[id]);
   for(let i=0;i<cand.length;i+=50){try{(await details(cand.slice(i,i+50))).forEach(x=>meta[x.id]=x)}catch(e){break}}
   
+  // --- ENERGY & GENRE BOUNCER ---
+  const HI=/remix|club|dance|party|banger|amapiano|afrobeat|dancehall|hype|trap|drill|bass|edm|house|hip.?hop|rap|turn up|bounce|gbedu|street|freestyle|praise|upbeat|fast|energetic|workout|jump/i;
+  const LO=/slowed|acoustic|lo-?fi|sad|piano|ballad|chill|sleep|calm|unplugged|instrumental|reverb|romantic|love song|worship|gospel|down solo|soul|r&b|rnb|relax|soft|slow|ambient/i;
+  const localEn = t => { const s = t ? (t.title||'') + ' ' + (t.ch||'') : ''; return (HI.test(s)?1:0) - (LO.test(s)?1:0); };
+
   const isGospelSeed = fam.includes('gospel') || g.toLowerCase().includes('gospel');
   const isAmapianoSeed = g.toLowerCase().includes('amapiano');
+  const seedEnergy = localEn(m); 
   
-  const okGenre = t => {
+  const okGenreAndTemp = t => {
       const x = meta[t.id];
       const hay = x ? [x.title, x.ch, x.desc, ...x.tags, ...x.topics].join(' ').toLowerCase() : (t.title + ' ' + t.ch).toLowerCase();
-      if (isGospelSeed) return FAM.gospel.some(w => wordIn(w, hay));
-      if (isAmapianoSeed) return wordIn('amapiano', hay) || wordIn('log drum', hay) || wordIn('yanos', hay);
-      if (fam.length > 0) {
+      
+      // 1. Genre Check
+      let genrePass = true;
+      if (isGospelSeed) genrePass = FAM.gospel.some(w => wordIn(w, hay));
+      else if (isAmapianoSeed) genrePass = wordIn('amapiano', hay) || wordIn('log drum', hay) || wordIn('yanos', hay);
+      else if (fam.length > 0) {
           const G = famsOf(hay);
-          if (G.length > 0) return G.some(k => fam.includes(k));
+          if (G.length > 0) genrePass = G.some(k => fam.includes(k));
       }
-      if (g !== 'songs' && g !== 'music') return wordIn(g, hay);
+      if (!genrePass) return false;
+
+      // 2. Temperature / Energy Check
+      const tEnergy = localEn(t);
+      if (Math.abs(tEnergy - seedEnergy) >= 2) return false; // Reject major energy jumps (e.g. Soul to Hip Hop)
+      
       return true;
   };
 
+  // --- REGION BOUNCER ---
   let matchRegion = () => true;
   if (R0 && !ext) {
       const allCands = uniq([...Rg, ...Ng, ...Sm]);
@@ -634,6 +655,7 @@ async function radioPool(seed,m,ext){
           if (!t.chId) return true; 
           const c = countries[t.chId];
           if (!c) return true; 
+          
           if (['US', 'GB', 'CA', 'AU'].includes(rc)) {
               const isWestern = ['US', 'GB', 'CA', 'AU'].includes(c);
               const isHub = hubQuery && c === 'NG'; 
@@ -643,9 +665,10 @@ async function radioPool(seed,m,ext){
       };
   }
 
-  Rg=Rg.filter(t => okGenre(t) && matchRegion(t));
-  Ng=Ng.filter(t => okGenre(t) && matchRegion(t));
-  Sm=Sm.filter(t => okGenre(t) && matchRegion(t));
+  // Apply both strict filters
+  Rg=Rg.filter(t => okGenreAndTemp(t) && matchRegion(t));
+  Ng=Ng.filter(t => okGenreAndTemp(t) && matchRegion(t));
+  Sm=Sm.filter(t => okGenreAndTemp(t) && matchRegion(t));
   
   if(ext){
       const rec=new Set(queue.slice(Math.max(0,idx-8),idx+1).map(artistKey)),
@@ -653,7 +676,7 @@ async function radioPool(seed,m,ext){
       Rg=nr(Rg);Ng=nr(Ng);Sm=nr(Sm);
   }
   
-  const A=mine.filter(t=>!isCollab(t)&&!seen.has(t.id) && okGenre(t)),C=mine.filter(t=>isCollab(t)&&!seen.has(t.id) && okGenre(t));
+  const A=mine.filter(t=>!isCollab(t)&&!seen.has(t.id) && okGenreAndTemp(t)),C=mine.filter(t=>isCollab(t)&&!seen.has(t.id) && okGenreAndTemp(t));
   
   return composeRadio({A,C,R:spread(Rg,2),N:spread(Ng,1).slice(0,6),S:spread(Sm,2)},40);
 }
@@ -783,7 +806,6 @@ EQ_IDS.forEach((id,i)=>{
   $(id).oninput=e=>{eqState.g[i]=+e.target.value;eqState.p='custom';$(id+'Val').textContent=eqTxt(eqState.g[i]);$('eqPreset').value='custom';updateEQ()};
 });
 showEQ();
-
 
 function nz(d){const b=AC.createBuffer(1,AC.sampleRate*d,AC.sampleRate),a=b.getChannelData(0);for(let i=0;i<a.length;i++)a[i]=Math.random()*2-1;const s=AC.createBufferSource();s.buffer=b;return s}
 let OUT=null;const dst=()=>OUT||mg;
@@ -1063,7 +1085,7 @@ setVideo(false);render();showHome();
   });
 })();
 
-/* --- MANUAL DJ MODE & LEARNING (Vertical Layout) --- */
+/* --- MANUAL DJ MODE & LEARNING --- */
 (function initManualDJ() {
   const manBtn = $('bMan');
   const djUI = $('manualDJ');
@@ -1071,9 +1093,10 @@ setVideo(false);render();showHome();
   
   let manMixStart = null;
 
+  // 1. Open/Close UI
   manBtn.onclick = () => {
     djUI.style.display = 'flex';
-    if (running && !paused) togglePause(); // Pause Auto DJ
+    if (running && !paused) togglePause(); 
     
     $('songA').textContent = 'No track loaded';
     $('songB').textContent = 'No track loaded';
@@ -1098,11 +1121,12 @@ setVideo(false);render();showHome();
     vol(0, 100); vol(1, 0);
   };
 
+  // 2. Crossfader & Master Volume
   $('crossfader').oninput = (e) => {
     const val = parseInt(e.target.value);
     try {
-      vol(0, 100 - val);
-      vol(1, val);
+      vol(0, 100 - val); 
+      vol(1, val);       
     } catch(err) {}
     
     if (!manMixStart) manMixStart = Date.now();
@@ -1122,6 +1146,7 @@ setVideo(false);render();showHome();
     } catch(e) {}
   };
 
+  // 3. Load Tracks
   function loadTrack(deckIdx, queueIdx) {
     const track = queue[queueIdx];
     if (!track) return;
@@ -1141,6 +1166,7 @@ setVideo(false);render();showHome();
   $('loadBtnA').onclick = () => { if ($('selectA').value) loadTrack(0, parseInt($('selectA').value)); };
   $('loadBtnB').onclick = () => { if ($('selectB').value) loadTrack(1, parseInt($('selectB').value)); };
 
+  // 4. Play/Pause & CUE
   function togglePlay(deckIdx) {
     try {
       if (P[deckIdx].getPlayerState() === 1) P[deckIdx].pauseVideo();
@@ -1154,13 +1180,16 @@ setVideo(false);render();showHome();
   $('cueA').onclick = () => { try { P[0].seekTo(0); } catch(e) {} };
   $('cueB').onclick = () => { try { P[1].seekTo(0); } catch(e) {} };
 
+  // 5. Tempo
   $('tempoA').oninput = (e) => { try { P[0].setPlaybackRate(1 + (parseInt(e.target.value) / 100)); } catch(err) {} };
   $('tempoB').oninput = (e) => { try { P[1].setPlaybackRate(1 + (parseInt(e.target.value) / 100)); } catch(err) {} };
 
+  // 6. Progress Bars & Animations
   setInterval(() => {
     if (djUI.style.display === 'none') return;
     
     try {
+      // Deck A
       const stateA = P[0].getPlayerState();
       const durA = P[0].getDuration() || 0;
       const curA = P[0].getCurrentTime() || 0;
@@ -1174,7 +1203,11 @@ setVideo(false);render();showHome();
         $('playA').textContent = 'PLAY';
       }
 
+      // Deck B
       const stateB = P[1].getPlayerState();
+      const durB = P[1].getDuration() || 0;
+      const curB = P[1].getCurrentTime() || 0;
+      
       if (stateB === 1) {
         $('discB').classList.add('spinning');
         $('playB').textContent = 'PAUSE';
@@ -1185,6 +1218,7 @@ setVideo(false);render();showHome();
     } catch(e) {}
   }, 250);
 
+  // 7. Learn Button
   $('recordMix').onclick = () => {
     let history = JSON.parse(localStorage.getItem('adjManualMixHistory') || '[]');
     if (history.length < 3) return say('Move the crossfader more to teach the DJ!', [], 3000);
