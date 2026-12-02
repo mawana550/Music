@@ -988,7 +988,7 @@ setVideo(false);render();showHome();
 
     try {
       // IMPORTANT: Put your actual Render URL here! (e.g., https://my-app.onrender.com/fetch)
-      const SERVER_URL = 'https://your-app-name.onrender.com/fetch'; 
+      const SERVER_URL = 'https://music-ylss.onrender.com/fetch';
 
       const response = await fetch(SERVER_URL, {
         method: 'POST',
