@@ -38,6 +38,7 @@ GENRES.forEach(([l,q])=>{const b=document.createElement('button');b.className='c
 
 const BAD=/\b(skit|interlude|intro|outro|reaction|interview|podcast|trailer|teaser|behind the scenes|full album|compilation|live)\b/i;
 const isAudio=t=>/ - Topic$/i.test(t.ch||'')||/official audio|lyrics?|visuali[sz]er|\baudio\b/i.test(t.title);
+/* songs that start on the beat (or are club edits) are never intro-skipped */
 const NOSKIP=/laho|amapiano|afrobeats|dancehall|remix|club|banger|sped up|trap|drill/i;
 const noSkip=t=>NOSKIP.test(t.title||'');
 function startFor(t){
@@ -147,7 +148,7 @@ function beginFade(f){
   if(fading||!pre)return;
   fading=true;f=f||fadeLen();
   const out=active,inn=pre.inn;idx=pre.i;
-  const m=djOn?'blend':'none';          
+  const m=djOn?'blend':'none';          /* the transition is always a smooth crossfade; a sound effect may ride on top */
   const style='crossfade';
   fd={out,inn,f,m,style,phase:'wait',t00:Date.now(),kick:Date.now(),innPlaying:false};
   let tries=0;
@@ -159,6 +160,7 @@ function beginFade(f){
   kick();
   onTrack();render();
 }
+/* sound effects that may play over a crossfade: your voice clips and the DJ scratch */
 const fxPool=()=>pads.filter(p=>p.s==='file'||p.s==='url'||p.s==='scratch');
 function fadeEffects(x){
   const{out,inn,f,m}=x;
@@ -171,33 +173,36 @@ function fadeEffects(x){
   }
   if(m!=='none')ac();
   if(m==='scratch')yScratch(x);
-  if(m==='brake'){x.f=Math.min(f,1.6);[.8,.6,.4,.25].forEach((r,k)=>setTimeout(()=>yRate(out,r),k*120));setTimeout(()=>yRate(out,1),1900)}
+  if(m==='brake'){x.f=Math.min(f,1.6);[.8,.6,.4,.25].forEach((r,k)=>setTimeout(()=>yRate(out,r),k*120));setTimeout(()=>yRate(out,1),1900)}   /* short brake: a quick slow-down, then the next song */
   if(m.startsWith('pad:')){const p=pads.find(q=>q.id===m.slice(4));if(p)setTimeout(()=>firePad(p),f*300)}
   if(m==='backspin')yBackspin(x);
   if(m==='chiki')yChiki(x);
   if(m==='riser')S.riser(AC.currentTime,f);
   if(m==='horn')S.horn(AC.currentTime+f*.5);
 }
+/* These effects scratch the real song. YouTube's player never exposes its audio, so a page can't flip the waveform itself;
+   instead the song is driven by playback speed and rapid seeks (each seek jumps the record back), so everything you hear is the song.
+   studio.html, which plays your own files, reverses the actual waveform. */
 const yRate=(i,r)=>{try{P[i].setPlaybackRate(r)}catch(e){}};
 const yPos=i=>{try{return P[i].getCurrentTime()||0}catch(e){return 0}};
-function ySeq(out,steps,rates){
+function ySeq(out,steps,rates){            /* steps: [seconds to jump back, ms to wait]; plays forward a moment, then yanks the record back */
   let pos=yPos(out),k=0;
   const run=()=>{if(k>=steps.length)return yRate(out,1);
     const[j,w]=steps[k],r=rates?rates[k]:1;k++;yRate(out,r);
     setTimeout(()=>{pos=Math.max(0,pos-j);try{P[out].seekTo(pos,true)}catch(e){}run()},w)};
   run();
 }
-function yBackspin(x){
+function yBackspin(x){                     /* record pulled backwards fast, slowing to a stop, then the next song drops in */
   const steps=[[.45,100],[.45,100],[.4,110],[.35,125],[.3,145],[.22,170],[.15,200],[.1,240]];
   x.f=.7;x.t0=Date.now()+steps.reduce((a,s)=>a+s[1],0);
   ySeq(x.out,steps,[1.25,1.25,1.25,1,1,.9,.75,.6]);
 }
-function yChiki(x){
+function yChiki(x){                        /* x2 forward, snap back, x2 forward, snap back... three times, then release */
   const steps=[];for(let k=0;k<6;k++)steps.push([.3,150]);
   x.f=.9;x.t0=Date.now()+900;
   ySeq(x.out,steps,steps.map(()=>2));
 }
-function yScratch(x){
+function yScratch(x){                      /* longer and shorter strokes on the song, like working a record by hand */
   const d=[.17,.15,.2,.11,.08,.08,.3],steps=d.map((v,i)=>[v*2*(i%2?1:1.1),v*1000]);
   x.f=1;x.t0=Date.now()+d.reduce((a,b)=>a+b,0)*1000;
   ySeq(x.out,steps,d.map(()=>2));
@@ -217,9 +222,9 @@ function stepFade(){
     return;
   }
   const t=Math.max(0,Math.min(1,(now-x.t0)/(x.f*1000))),{out,inn}=x;
-  const te=t*t*(3-2*t);
+  const te=t*t*(3-2*t);                         /* eased equal-power curve: gentle start, gentle landing */
   let ov=100*Math.cos(te*Math.PI/2);
-  if(x.style==='stutter'){
+  if(x.style==='stutter'){                      /* stop, play, stop, play: the outgoing song is cut in and out while it fades away */
     const pulses=Math.max(3,Math.round(x.f/.45)),ph=(t*pulses)%1,duty=.62-.3*t;
     if(ph>=duty)ov=0;else ov=Math.max(ov,12*(1-t));
   }
@@ -335,7 +340,7 @@ function hardStart(at){
   setTimeout(()=>{if(running&&!fading&&!pre)warmNext()},2500);
 }
 function limitFor(d,s,i){
-  if(!djOn)return d;
+  if(!djOn)return d; // Plain player mode: play the whole song
   if(loved[deckVid[i]]&&$('lovefull').checked)return d;
   if(xt[i]===Infinity)return d;
   const m=$('mode').value,a=d-s,base=m==='half'?s+a/2:m==='full'?d:s+(+$('sec').value||60);
@@ -423,9 +428,10 @@ function saveQ(){
   LS.set('adjQ',{q:queue.slice(a,idx+60).map(({id,title,ch})=>({id,title,ch})),i:idx-a,t:Math.floor(c),radio:radioOn});
 }
 
+/* Next and Back always change the song. With DJ off they work even in the middle of a crossfade. */
 function goSong(dir){
   if(!running||!queue.length)return;
-  if(fading){
+  if(fading){                                  /* mid-transition: jump straight to the neighbouring song */
     const n=queue.length;
     idx=dir<0?Math.max(0,idx-1):(idx+1)%n;pre=null;fd=null;fading=false;return hardStart();
   }
@@ -435,8 +441,8 @@ function goSong(dir){
 function prevSong(){
   if(!running)return;
   let c=0;try{c=P[active].getCurrentTime()}catch(e){}
-  if(djOn&&!fading&&c-(st[active]||0)>5)P[active].seekTo(st[active]||0,true);
-  else goSong(-1);
+  if(djOn&&!fading&&c-(st[active]||0)>5)P[active].seekTo(st[active]||0,true);   /* DJ on: first press restarts, like a normal player */
+  else goSong(-1);                                                              /* DJ off: always the previous song */
 }
 const nextSong=()=>goSong(1);
 $('skip').onclick=$('fnext').onclick=nextSong;
@@ -479,12 +485,13 @@ const dec=s=>{const t=document.createElement('textarea');t.innerHTML=s;return t.
 const OFFV=/official (music )?video|music video|\(official\)/i,OFFA=/official audio|\(audio\)|audio only|\| audio/i;
 const MAXSEC=300,durs={};
 const isoSec=d=>{const m=/^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(d||'');return m?(+m[1]||0)*86400+(+m[2]||0)*3600+(+m[3]||0)*60+(+m[4]||0):0};
+/* keeps only real songs: 5 minutes or less. Longer uploads are mixes, and live streams report no length. */
 async function onlyShort(items){
   const need=[...new Set(items.map(t=>t.id).filter(id=>durs[id]==null))];
   for(let i=0;i<need.length;i+=50){
     try{const j=await yt('videos?part=contentDetails&id='+need.slice(i,i+50).join(','));
       j.items.forEach(v=>durs[v.id]=isoSec(v.contentDetails&&v.contentDetails.duration));
-    }catch(e){return items}
+    }catch(e){return items}                       /* if the length lookup fails, do not block playback */
   }
   return items.filter(t=>durs[t.id]==null||(durs[t.id]>0&&durs[t.id]<=MAXSEC));
 }
@@ -536,13 +543,16 @@ function spread(list,cap=2){
   const out=[];for(let r=0;r<cap;r++){const round=[];by.forEach(a=>{if(a[r])round.push(a[r])});out.push(...shuffle(round))}
   return out;
 }
+/* ---------- Radio: the artist first, then their region, collaborations and a similar sound ----------
+   Order of the list: 1) the artist's biggest hits  2) collaborations  3) other artists from the same country
+   4) a few from a neighbouring or hub country (for African artists: Nigeria)  5) similar songs from anywhere, same genre only. */
 const FAM={gospel:['gospel','christian','worship','praise','hillsong','ccm','church','jesus'],rock:['rock','metal','punk','grunge'],jazz:['jazz','classical','orchestra','blues'],latin:['latin','reggaeton','salsa','bachata'],kpop:['k-pop','kpop'],
   urban:['afrobeat','afrobeats','afropop','afroswing','amapiano','hip hop','hip-hop','rap','trap','drill','grime','r&b','rnb','soul','dancehall','reggae','pop','house','edm','highlife','gengetone','bongo flava','kidandali','lo-fi','electronic','dance']};
 const famsOf=txt=>{const h=(txt||'').toLowerCase();return Object.keys(FAM).filter(k=>FAM[k].some(x=>wordIn(x,h)))};
 const CTRY={UG:['Uganda','Ugandan',['Kenya','Tanzania']],KE:['Kenya','Kenyan',['Tanzania','Uganda']],TZ:['Tanzania','Tanzanian',['Kenya','Uganda']],NG:['Nigeria','Nigerian',['Ghana','South Africa']],GH:['Ghana','Ghanaian',['Nigeria']],
   ZA:['South Africa','South African',['Nigeria','Zimbabwe']],ZW:['Zimbabwe','Zimbabwean',['South Africa','Zambia']],ZM:['Zambia','Zambian',['Zimbabwe','Tanzania']],RW:['Rwanda','Rwandan',['Uganda','Burundi']],ET:['Ethiopia','Ethiopian',['Kenya']],
   GB:['UK','British',['Ireland']],US:['USA','American',['Canada']],CA:['Canada','Canadian',['USA']],AU:['Australia','Australian',['New Zealand']],JM:['Jamaica','Jamaican',['Trinidad']],IN:['India','Indian',['Pakistan']],BR:['Brazil','Brazilian',['Portugal']],KR:['Korea','Korean',['Japan']]};
-const AFR=['UG','KE','TZ','GH','ZA','ZW','ZM','RW','ET'];
+const AFR=['UG','KE','TZ','GH','ZA','ZW','ZM','RW','ET'];            /* these get a few Nigerian artists as well */
 const artKey=s=>(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
 const byArt=(t,a)=>a.length>2&&artKey((t.title||'')+(t.ch||'')).includes(a);
 const isCollab=t=>/\b(feat\.?|ft\.?|featuring|with)\b|\sx\s|&/i.test(t.title||'');
@@ -555,6 +565,7 @@ async function regionFor(m,artSongs){
   const hay=[m.title,...(m.tags||[]),m.desc||'',...(m.topics||[])].join(' | ').toLowerCase();
   return Object.keys(CTRY).find(c=>wordIn(CTRY[c][0].toLowerCase(),hay)||wordIn(CTRY[c][1].toLowerCase(),hay))||'';
 }
+/* weave the tiers: the artist's hits lead, the region fills the middle, similar songs from elsewhere come later */
 function composeRadio(P,max){
   const plan=[...'AACRARCRANRARCRNAR',...'SRSASCNSR'.repeat(4)],fb={A:'RSC',C:'AR',R:'SNA',N:'RS',S:'RN'},out=[];
   for(const k of plan){
@@ -568,15 +579,18 @@ async function radioPool(seed,m,ext){
   const fam=famsOf([m.title,...(m.tags||[]),...(m.topics||[]),m.desc||'',nm.art].join(' | '));
   let g=(pr.g[0]||'').trim();if(!g&&fam.includes('gospel'))g='gospel worship';if(!g)g='songs';
   const vary=x=>ext?x+' '+['new','best','top','popular','mix'][Math.random()*5|0]:x;
+  /* 1. the artist: biggest hits first (ordered by views), then collaborations */
   const [hits,collabs]=await Promise.all([search(vary(nm.art+' songs'),25,'viewCount').catch(()=>[]),search(nm.art+' feat ft collaboration',20).catch(()=>[])]);
   const mine=uniq([...hits,...collabs]).filter(t=>byArt(t,art));
   const rc=await regionFor(m,mine.filter(t=>!isCollab(t))),R0=CTRY[rc],hub=R0&&AFR.includes(rc)?'Nigeria':R0&&R0[2][0];
+  /* 2. region, hub country, and the same sound from anywhere */
   const qs=[R0&&vary(R0[0]+' '+g+' hits'),R0&&vary(R0[1]+' '+g+' songs '+yr),hub&&hub+' '+g+' hits',vary('songs like '+nm.song+' '+nm.art+' '+g),vary('best '+g+' songs '+yr)];
   const res=await Promise.all(qs.map(q=>q?search(q,20).catch(()=>[]):Promise.resolve([])));
   const seen=new Set(queue.map(t=>t.id));seen.add(seed.id);
   const fresh=l=>uniq(l).filter(t=>!seen.has(t.id)&&!byArt(t,art));
   let Rg=fresh([...res[0],...res[1]]),Ng=fresh(res[2]),Sm=fresh([...res[3],...res[4]]);
   const taken=new Set([...Rg,...Ng].map(t=>t.id));Sm=Sm.filter(t=>!taken.has(t.id));
+  /* 3. same genre only: a gospel artist gets gospel, never pop, and a pop artist never gets gospel */
   const cand=uniq([...Rg,...Ng,...Sm]).map(t=>t.id).filter(id=>!meta[id]);
   for(let i=0;i<cand.length;i+=50){try{(await details(cand.slice(i,i+50))).forEach(x=>meta[x.id]=x)}catch(e){break}}
   const ok=t=>{if(!fam.length||!meta[t.id])return true;const x=meta[t.id],G=famsOf([x.title,...x.tags,...x.topics].join(' | '));return !G.length||G.some(k=>fam.includes(k))};
@@ -667,6 +681,9 @@ $('signin').onclick=()=>{
     callback:r=>{if(r.access_token){token=r.access_token;window.onTok&&onTok(r);$('auth').textContent='Signed in ✓';$('setup').open=false;if(CLIENT_ID)$('s2').style.display='none'}else $('auth').textContent='Sign-in failed.'}}).requestAccessToken();
 };
 
+/* --- 5-band EQ & Audio Context ---
+   YouTube's player never exposes its audio, so this EQ colours the sound effects and synth only.
+   The setting is saved ('adjEQ') and Offline mode (studio.html) applies it to your own songs. */
 let AC,mg,eqF=[],convolver,wetGain,dryGain;
 const EQ_FREQS=[60,230,910,3600,14000],EQ_IDS=['eq60','eq230','eq910','eq3600','eq14000'];
 const EQ_PRESETS={flat:[0,0,0,0,0],rock:[5,3,-1,4,5],pop:[-1,2,5,4,2],jazz:[3,2,-1,2,4],classical:[4,2,-1,2,3],electronic:[6,4,0,2,5],theatre:[0,0,0,0,0]};
@@ -712,6 +729,7 @@ EQ_IDS.forEach((id,i)=>{
 showEQ();
 
 
+/* --- FX Synth --- */
 function nz(d){const b=AC.createBuffer(1,AC.sampleRate*d,AC.sampleRate),a=b.getChannelData(0);for(let i=0;i<a.length;i++)a[i]=Math.random()*2-1;const s=AC.createBufferSource();s.buffer=b;return s}
 let OUT=null;const dst=()=>OUT||mg;
 function env(node,t,a,d,pk){const g=AC.createGain();g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(pk,t+a);g.gain.exponentialRampToValueAtTime(.0001,t+a+d);node.connect(g);g.connect(dst())}
@@ -751,6 +769,7 @@ const S={
 };
 const DEF=[['kick','Kick'],['snare','Snare'],['hat','Hat'],['clap','Clap'],['horn','Air horn'],['scratch','DJ scratch'],['riser','Riser'],['backspin','Backspin'],['chiki','Chiki scratch']];
 const CLIPS=[['wahala','Wahala','wahala.mp3'],['okayyy','Okayyy','okayyy.mp3'],['fire-baby','Fire baby','fire-baby.mp3'],['are-you-serious','Are you serious','are-you-serious.mp3']];
+/* a clip is looked for next to index.html first, then in an sfx/ folder, so either layout works */
 const clipUrls=u=>{const b=String(u).replace(/^\.?\/?sfx\//,'');return[...new Set([b,'sfx/'+b,u])]};
 async function loadClip(p){
   if(p.s==='file')return AC.decodeAudioData(await(await fetch(localStorage.getItem('adjPad:'+p.id))).arrayBuffer());
@@ -934,58 +953,3 @@ addEventListener('keydown',e=>{
 });
 
 setVideo(false);render();showHome();
-
-/* --- DOWNLOAD BUTTON FEATURE (APPENDED) --- */
-(function initDownloadButton() {
-  const dlBtn = document.createElement('button');
-  dlBtn.className = 'dl-btn';
-  dlBtn.title = 'Download this file';
-  dlBtn.innerHTML = `<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
-  
-  const box = $('box');
-  if (box) box.appendChild(dlBtn);
-
-  let currentTargetLink = '';
-  
-  // Hook into setNow to know what song is currently playing
-  const originalSetNow = window.setNow;
-  window.setNow = function(t) {
-    originalSetNow.apply(this, arguments);
-    // Change this to send whatever link your target site needs
-    currentTargetLink = 'https://www.youtube.com/watch?v=' + t.id; 
-  };
-
-  dlBtn.addEventListener('click', async () => {
-    if (!currentTargetLink) return alert('No song is currently playing.');
-
-    dlBtn.classList.add('loading');
-    dlBtn.innerHTML = `<svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`;
-
-    try {
-      const response = await fetch('http://localhost:3000/fetch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ link: currentTargetLink })
-      });
-
-      const data = await response.json();
-
-      if (data.success) {
-        const a = document.createElement('a');
-        a.href = 'http://localhost:3000' + data.downloadUrl;
-        a.download = data.file;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        say('Download started!', [], 3000);
-      } else {
-        say('Download failed: ' + data.error, [], 4000);
-      }
-    } catch (err) {
-      say('Could not reach the download server. Is it running?', [], 4000);
-    } finally {
-      dlBtn.classList.remove('loading');
-      dlBtn.innerHTML = `<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
-    }
-  });
-})();
