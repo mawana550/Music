@@ -12,11 +12,15 @@ app.use(express.json());
 app.use(express.static(__dirname));
 
 // --- CONFIG: EDIT THESE TO MATCH THE TARGET WEBSITE ---
-const TARGET_SITE              = 'https://example.com'; // The website you want to search
-const SEARCH_INPUT_SELECTOR    = '#searchBox';          // The search bar on that site
-const SEARCH_BUTTON_SELECTOR   = '#searchButton';       // The search button on that site
-const FIRST_RESULT_SELECTOR    = '.result:first-child'; // The container for the first search result
-const DOWNLOAD_BUTTON_SELECTOR = '.downloadBtn';        // The download button inside the first result
+const TARGET_SITE              = 'https://mp3juice.sc'; // (or whatever the main URL is)
+const SEARCH_INPUT_SELECTOR    = 'input[type="text"]'; // You'll still need to check the search bar, but this is usually correct
+const SEARCH_BUTTON_SELECTOR   = 'button[type="submit"]'; // Adjust if the search button looks different
+
+// This grabs the first search result container
+const FIRST_RESULT_SELECTOR    = '.result'; 
+
+// This targets the MP3 download button inside that first result
+const DOWNLOAD_BUTTON_SELECTOR = 'a[data-format="mp3"]'; 
 const RESULT_WAIT_MS           = 15000;                 // Time to wait for results
 const DOWNLOAD_WAIT_MS         = 60000;                 // Time to wait for file download
 // ------------------------------------------------------
