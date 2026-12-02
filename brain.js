@@ -1,9 +1,4 @@
-/* brain.js: the DJ's judgment. Loads after app.js and vibe.js and wraps their functions; it does not edit them.
-   1. Picks the next song from what is coming up, using your taste, artist spacing, energy flow and time of day.
-   2. Chooses each transition (FORCED TO CROSSFADE ONLY).
-   3. Plays loved songs longer and songs you ignore shorter.
-   4. Remembers the queue and the exact second, and restores them when you come back.
-   5. Remembers your Google sign-in and renews it when it expires. */
+/* brain.js: the DJ's judgment. Loads after app.js and vibe.js and wraps their functions; it does not edit them. */
 (()=>{
 const J=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v==null?d:v}catch(e){return d}};
 const W=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -21,14 +16,37 @@ let TC=null,TCt=0;
 const taste=()=>{const n=Date.now();if(!TC||n-TCt>2000){TC=J('adj_taste',{tr:{},ar:{}});TCt=n}return TC};
 const score=(T,t)=>((T.tr||{})['yt'+t.id]||0)+.6*((T.ar||{})[ak(t)]||0);
 
+const isGospel = t => /gospel|worship|praise|christian|jesus/i.test((t?.title||'') + ' ' + (t?.ch||''));
+const isAmapiano = t => /amapiano|yanos|log drum/i.test((t?.title||'') + ' ' + (t?.ch||''));
+
 function smartPick(){
   if(!smartOK||pre||queue.length<3||idx+2>=queue.length)return;
   if(radioOn)return;                                                     
   const T=taste(),cur=queue[idx],hr=B.h[bucket()]||{},rec=J('adjRecent',[]).map(r=>r.id),ca=ak(cur),ce=en(cur);
-  for(let i=Math.min(queue.length,idx+9)-1;i>idx;i--){if(((T.tr||{})['yt'+queue[i].id]||0)<=-4)queue.splice(i,1)}   
+  
+  const curGospel = isGospel(cur);
+  const curAmapiano = isAmapiano(cur);
+
+  for(let i=Math.min(queue.length,idx+9)-1;i>idx;i--){
+    const t = queue[i];
+    if(((T.tr||{})['yt'+t.id]||0)<=-4) {
+        queue.splice(i,1); 
+    }
+    else if(curGospel && !isGospel(t)) {
+        queue.splice(i,1); 
+    }
+    else if(curAmapiano && !isAmapiano(t)) {
+        queue.splice(i,1); 
+    }
+  }   
+  
   let best=-1,bs=-1e9;
   for(let i=idx+1;i<Math.min(queue.length,idx+9);i++){
     const t=queue[i],a=ak(t);let s=score(T,t);
+    
+    if(curGospel && !isGospel(t)) s -= 9999;
+    if(curAmapiano && !isAmapiano(t)) s -= 9999;
+
     s+=Math.min(3,(hr[a]||0)*.4);                                         
     if(same(a,ca))s-=4;else if(a&&B.recent.slice(-3).includes(a.toLowerCase()))s-=2;   
     if(rec.includes(t.id))s-=3;                                           
@@ -62,8 +80,23 @@ const tierOf=t=>{const b=bpmEst(t);return b<92?0:b>118?2:1};
 window.tierOf=tierOf;
 function tempoPick(){
   if(!djOn||!smartOK||pre||queue.length<3||idx+1>=queue.length)return;
-  const cur=tierOf(queue[idx]);let best=-1,bd=9;
-  for(let i=idx+1;i<queue.length;i++){const d=Math.abs(tierOf(queue[i])-cur);if(d<bd){bd=d;best=i;if(d===0)break}}
+  
+  const cur = queue[idx];
+  const curGospel = isGospel(cur);
+  const curAmapiano = isAmapiano(cur);
+  
+  const curTier = tierOf(cur);
+  let best = -1, bd = 9;
+  
+  for(let i=idx+1;i<queue.length;i++){
+    const t = queue[i];
+    
+    if(curGospel && !isGospel(t)) continue;
+    if(curAmapiano && !isAmapiano(t)) continue;
+
+    const d = Math.abs(tierOf(t)-curTier);
+    if(d<bd){bd=d;best=i;if(d===0)break}
+  }
   if(best>idx+1){const[t]=queue.splice(best,1);queue.splice(idx+1,0,t)}
 }
 let mfBusy=false;
@@ -78,14 +111,27 @@ window.beginFade=function(f){
   const sel=$('fx');let restore=null;
   try{
     if(!fading&&djOn&&pre&&queue[idx]&&queue[pre.i]){
+      const cur = queue[idx];
+      const next = queue[pre.i];
+      
+      const curGospel = isGospel(cur);
+      const curAmapiano = isAmapiano(cur);
+      
+      if ((curGospel && !isGospel(next)) || (curAmapiano && !isAmapiano(next))) {
+          say('Skipped a mismatched song to keep the vibe.', [], 3000);
+          idx = pre.i; 
+          pre = null;
+          fading = false;
+          setTimeout(nextSong, 500); 
+          return; 
+      }
+
       restore=sel.value;
-      // FORCE SMOOTH CROSSFADE
       sel.value='blend'; 
       
-      // LEARNED BEHAVIOR: Use manual crossfade speed if available
       const T = J('adj_taste', {});
       if (T.sw && T.sw > 1) {
-          f = T.sw; // Use the exact crossfade time you taught it!
+          f = T.sw; 
       } else {
           f = Math.max(f||8, 8); 
       }
