@@ -2,36 +2,22 @@ const express = require('express');
 const cors = require('cors');
 const puppeteer = require('puppeteer');
 const path = require('path');
-const fs = require('fs');
 
 const app = express();
 app.use(cors());
 app.use(express.json());
-
-// Serve static files from the repository root
 app.use(express.static(__dirname));
 
-// --- CONFIG: EDIT THESE TO MATCH THE TARGET WEBSITE ---
-const TARGET_SITE              = 'https://mp3juice.sc'; // (or whatever the main URL is)
-const SEARCH_INPUT_SELECTOR    = 'input[type="text"]'; // You'll still need to check the search bar, but this is usually correct
-const SEARCH_BUTTON_SELECTOR   = 'button[type="submit"]'; // Adjust if the search button looks different
-
-// This grabs the first search result container
+// --- CONFIG ---
+const TARGET_SITE              = 'https://mp3juice.sc'; 
+const SEARCH_INPUT_SELECTOR    = 'input[type="text"]'; 
+const SEARCH_BUTTON_SELECTOR   = 'button[type="submit"]'; 
 const FIRST_RESULT_SELECTOR    = '.result'; 
-
-// This targets the MP3 download button inside that first result
 const DOWNLOAD_BUTTON_SELECTOR = 'a[data-format="mp3"]'; 
-const RESULT_WAIT_MS           = 15000;                 // Time to wait for results
-const DOWNLOAD_WAIT_MS         = 60000;                 // Time to wait for file download
-// ------------------------------------------------------
+const RESULT_WAIT_MS           = 20000; 
+// --------------
 
 const PORT = process.env.PORT || 3000;
-const DOWNLOAD_DIR = path.join(__dirname, 'downloads');
-
-if (!fs.existsSync(DOWNLOAD_DIR)) {
-  fs.mkdirSync(DOWNLOAD_DIR, { recursive: true });
-}
-
 let isBusy = false;
 
 app.get('/', (req, res) => {
@@ -49,9 +35,7 @@ app.post('/fetch', async (req, res) => {
   }
 
   if (isBusy) {
-    return res.status(429).json({
-      error: 'Server is busy processing another request. Try again shortly.'
-    });
+    return res.status(429).json({ error: 'Server is busy. Try again shortly.' });
   }
 
   isBusy = true;
@@ -59,17 +43,23 @@ app.post('/fetch', async (req, res) => {
 
   try {
     browser = await puppeteer.launch({
-      headless: true,
+      headless: 'new',
       args: [
         '--no-sandbox',
         '--disable-setuid-sandbox',
-        '--disable-dev-shm-usage'
+        '--disable-dev-shm-usage',
+        '--single-process',
+        '--disable-gpu'
       ]
     });
 
     const page = await browser.newPage();
+    
+    // Spoof a real user so we don't get blocked
+    await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36');
     page.setDefaultTimeout(RESULT_WAIT_MS);
 
+    // Block images/fonts to make it load lightning fast
     await page.setRequestInterception(true);
     page.on('request', (request) => {
       const type = request.resourceType();
@@ -78,12 +68,6 @@ app.post('/fetch', async (req, res) => {
       } else {
         request.continue();
       }
-    });
-
-    const client = await page.createCDPSession();
-    await client.send('Page.setDownloadBehavior', {
-      behavior: 'allow',
-      downloadPath: DOWNLOAD_DIR
     });
 
     // 1. Go to the target site
@@ -107,74 +91,28 @@ app.post('/fetch', async (req, res) => {
       { timeout: RESULT_WAIT_MS }
     );
 
-    // Snapshot existing files before clicking download
-    const beforeFiles = new Set(fs.readdirSync(DOWNLOAD_DIR));
+    // 6. EXTRACT THE DIRECT URL INSTEAD OF CLICKING IT
+    const directUrl = await page.evaluate(el => el.href, downloadBtn);
 
-    // 6. Click the download button
-    await downloadBtn.click();
+    if (!directUrl || directUrl === '#' || directUrl === '') {
+      throw new Error('Could not find a valid download link.');
+    }
 
-    // 7. Wait for the new file to finish downloading
-    const filePath = await waitForNewDownload(DOWNLOAD_DIR, beforeFiles, DOWNLOAD_WAIT_MS);
-    const fileName = path.basename(filePath);
-
-    // 8. Send the download URL back to the frontend
+    // 7. Send the URL back to the user
     res.json({
       success: true,
-      file: fileName,
-      downloadUrl: `/download/${encodeURIComponent(fileName)}`
+      url: directUrl
     });
+
   } catch (err) {
-    console.error('Fetch error:', err);
-    res.status(500).json({ error: err.message || 'Failed to fetch file' });
+    console.error('Fetch error:', err.message);
+    res.status(500).json({ error: 'Failed to find file. The site might be blocking the server.' });
   } finally {
-    if (browser) {
-      await browser.close().catch(() => {});
-    }
+    if (browser) await browser.close().catch(() => {});
     isBusy = false;
   }
 });
 
-// Serve the downloaded file and delete it afterward to free ephemeral disk space
-app.get('/download/:file', (req, res) => {
-  const safeName = path.basename(req.params.file);
-  const filePath = path.join(DOWNLOAD_DIR, safeName);
-
-  if (!fs.existsSync(filePath)) {
-    return res.status(404).send('Not found');
-  }
-
-  res.download(filePath, safeName, (err) => {
-    if (err && !res.headersSent) {
-      res.status(500).send('Error downloading file');
-    }
-    fs.unlink(filePath, () => {});
-  });
-});
-
-function waitForNewDownload(dir, beforeFiles, timeout = 60000) {
-  return new Promise((resolve, reject) => {
-    const start = Date.now();
-
-    const interval = setInterval(() => {
-      const entries = fs.readdirSync(dir);
-      const completedFiles = entries.filter(
-        (f) =>
-          !beforeFiles.has(f) &&
-          !f.endsWith('.crdownload') &&
-          !f.endsWith('.tmp')
-      );
-
-      if (completedFiles.length > 0) {
-        clearInterval(interval);
-        resolve(path.join(dir, completedFiles[0]));
-      } else if (Date.now() - start > timeout) {
-        clearInterval(interval);
-        reject(new Error('Download timed out'));
-      }
-    }, 500);
-  });
-}
-
 app.listen(PORT, () => {
-  console.log(`Download server running on port ${PORT}`);
+  console.log(`Server running on port ${PORT}`);
 });
