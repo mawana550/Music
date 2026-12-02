@@ -345,3 +345,28 @@ input[type=range].eq-slider::-webkit-slider-thumb{-webkit-appearance:none;width:
 @keyframes spinDl {
   100% { transform: rotate(360deg); }
 }
+/* --- MANUAL DJ STYLES --- */
+.dj-disc { transition: transform 0.1s linear; }
+.dj-disc.spinning { animation: spin-disc 2s linear infinite; }
+.dj-disc.paused { animation-play-state: paused; }
+
+@keyframes spin-disc {
+  100% { transform: rotate(360deg); }
+}
+
+/* Vertical crossfader track */
+#crossfader {
+  -webkit-appearance: none;
+  background: rgba(255,255,255,0.1);
+  border-radius: 10px;
+  outline: none;
+}
+#crossfader::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 30px;
+  height: 40px;
+  border-radius: 5px;
+  background: var(--c1);
+  cursor: pointer;
+  box-shadow: 0 0 10px var(--c1);
+}
