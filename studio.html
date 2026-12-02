@@ -247,8 +247,40 @@ function ctx(){
     const d=AC.createMediaStreamDestination();
     an.connect(d);
     aud.srcObject=d.stream;
+    setupSession();
   }
   AC.resume();aud.play().catch(()=>{});return AC;
+}
+
+/* ---------- lock screen & notification controls ----------
+   The <audio> element plays the mixed stream, which is what lets the phone keep playing with the screen off
+   and show the song, artwork and play / pause / next / previous on the lock screen. */
+const MS='mediaSession' in navigator?navigator.mediaSession:null;
+const ART=[{src:'icon-180.png',sizes:'180x180',type:'image/png'},{src:'icon-512.png',sizes:'512x512',type:'image/png'}];
+const setState=v=>{if(MS)try{MS.playbackState=v}catch(e){}};
+function setupSession(){
+  if(MS){
+    const h=(a,f)=>{try{MS.setActionHandler(a,f)}catch(e){}};
+    h('play',resumeNow);h('pause',()=>pauseNow());h('stop',()=>{stopAll()});
+    h('nexttrack',()=>skipNow());h('previoustrack',()=>prevNow());
+  }
+  /* headphones unplugged, a call, or the system pausing us: keep our own state in step */
+  aud.addEventListener('pause',()=>{if(running&&!paused)pauseNow(true)});
+  AC.onstatechange=()=>{if(running&&!paused&&AC.state!=='running')AC.resume().catch(()=>{})};
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&AC&&running&&!paused){AC.resume().catch(()=>{});aud.play().catch(()=>{})}});
+}
+function updateSession(t){
+  if(!MS||!t)return;
+  try{MS.metadata=new MediaMetadata({title:t.name,artist:'Auto DJ · '+cur.eff.toFixed(0)+' BPM',album:t.genre||'Auto DJ Offline',artwork:ART})}catch(e){}
+  setState(paused?'paused':'playing');
+}
+function pauseNow(fromEl){
+  if(!AC||!running||paused)return;
+  paused=true;AC.suspend();if(!fromEl)aud.pause();setState('paused');toast('Paused');
+}
+function resumeNow(){
+  if(!AC||!running||!paused)return;
+  paused=false;AC.resume();aud.play().catch(()=>{});setState('playing');toast('Playing');
 }
 
 // --- EQ UI LOGIC ---
@@ -451,12 +483,9 @@ function note(){
   tH=cl(285-(cur.eff-80)/80*255,10,290);
   if(!RM)n.animate([{opacity:0,filter:'blur(18px)',transform:'scale(1.12)'},{opacity:1,filter:'blur(0)',transform:'none'}],{duration:700,easing:'cubic-bezier(.2,1,.3,1)'});
   $('go').classList.add('off');render();renderTaste();
-  if('mediaSession' in navigator){
-    navigator.mediaSession.metadata=new MediaMetadata({title:t.name,artist:'Auto DJ · '+cur.eff.toFixed(0)+' BPM'});
-    navigator.mediaSession.setActionHandler('play',togglePause);navigator.mediaSession.setActionHandler('pause',togglePause);navigator.mediaSession.setActionHandler('nexttrack',skipNow);
-  }
+  updateSession(t);
 }
-function stopAll(){[cur,nxt].forEach(d=>{if(d){try{d.s.stop()}catch(e){}d.g.disconnect()}});cur=nxt=null;running=false;$('now').textContent='Stopped';$('go').classList.remove('off')}
+function stopAll(){[cur,nxt].forEach(d=>{if(d){try{d.s.stop()}catch(e){}d.g.disconnect()}});cur=nxt=null;running=false;paused=false;setState('none');$('now').textContent='Stopped';$('go').classList.remove('off')}
 function startSeed(t){
   if(!t)return;ctx();stopAll();hist=[];paused=false;
   launch(t,null,0).catch(e=>status('Could not play: '+e.message));
@@ -466,17 +495,27 @@ $('go').onclick=()=>{
   const ranked=[...lib].sort((a,b)=>affinity(b)-affinity(a));
   startSeed(T.sw>2?ranked[Math.random()*Math.min(3,ranked.length)|0]:lib[Math.random()*lib.length|0]);
 };
-async function skipNow(){
-  if(!running||skipping||!cur)return;skipping=true;
+async function skipNow(){return changeSong()}
+async function prevNow(){
+  if(!running||skipping||!cur)return;
+  /* previous = the song before this one; if there isn't one, start this song over */
+  const id=hist.length>1?hist[hist.length-2]:null,t=id&&lib.find(x=>x.id===id);
+  if(t){hist.pop();hist.pop()}else if(cur){hist.pop()}
+  return changeSong(t||(cur&&cur.t))
+}
+async function changeSong(forced){
+  if(!running||skipping||!cur)return;
+  if(paused)resumeNow();
+  skipping=true;
   try{
     const now=AC.currentTime,dn=curve().dn,prev=cur,frac=(now-prev.start)/(prev.segLen/prev.rate);
-    learn(prev.t,frac<.35?-1:.2);
-    const{t}=pick(prev.t,prev.eff);
+    let t=forced;
+    if(!t){learn(prev.t,frac<.35?-1:.2);t=pick(prev.t,prev.eff).t}
     [cur,nxt].forEach(d=>{if(!d)return;if(d.start>now){d.s.stop(0);d.g.disconnect()}else{d.k.gain.setValueCurveAtTime(dn,now,1.5);d.s.stop(now+1.6)}});
     await launch(t,prev.eff,1.5);
   }catch(e){status('Skip failed: '+e.message)}finally{skipping=false}
 }
-function togglePause(){if(!AC||!running)return;paused=!paused;paused?AC.suspend():AC.resume();toast(paused?'Paused':'Playing')}
+function togglePause(){paused?resumeNow():pauseNow()}
 function love(){
   if(!running||!cur)return toast('Start the music first');
   learn(cur.t,3);burst(innerWidth/2,innerHeight*.42,36);toast('Loved. This song will play in full, and you will hear more like it.');render();renderTaste();
