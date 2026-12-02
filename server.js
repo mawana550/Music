@@ -8,6 +8,9 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
+// Serve static files from the repository root
+app.use(express.static(__dirname));
+
 // --- CONFIG: EDIT THESE TO MATCH THE TARGET WEBSITE ---
 const TARGET_SITE              = 'https://example.com'; // The website you want to search
 const SEARCH_INPUT_SELECTOR    = '#searchBox';          // The search bar on that site
@@ -25,8 +28,11 @@ if (!fs.existsSync(DOWNLOAD_DIR)) {
   fs.mkdirSync(DOWNLOAD_DIR, { recursive: true });
 }
 
-// Prevent overlapping browser launches from exceeding Render memory limits
 let isBusy = false;
+
+app.get('/', (req, res) => {
+  res.sendFile(path.join(__dirname, 'index.html'));
+});
 
 app.get('/health', (req, res) => {
   res.status(200).json({ ok: true });
@@ -34,12 +40,14 @@ app.get('/health', (req, res) => {
 
 app.post('/fetch', async (req, res) => {
   const { link } = req.body;
-  if (!link || typeof link !== 'string') {
+  if (!link || typeof link !== 'string' || !link.trim()) {
     return res.status(400).json({ error: 'link is required' });
   }
 
   if (isBusy) {
-    return res.status(429).json({ error: 'Server is busy processing another request. Try again shortly.' });
+    return res.status(429).json({
+      error: 'Server is busy processing another request. Try again shortly.'
+    });
   }
 
   isBusy = true;
@@ -51,16 +59,13 @@ app.post('/fetch', async (req, res) => {
       args: [
         '--no-sandbox',
         '--disable-setuid-sandbox',
-        '--disable-dev-shm-usage',
-        '--no-zygote',
-        '--single-process'
+        '--disable-dev-shm-usage'
       ]
     });
 
     const page = await browser.newPage();
     page.setDefaultTimeout(RESULT_WAIT_MS);
 
-    // Block heavy non-essential assets to save memory and speed up page loads
     await page.setRequestInterception(true);
     page.on('request', (request) => {
       const type = request.resourceType();
@@ -71,7 +76,6 @@ app.post('/fetch', async (req, res) => {
       }
     });
 
-    // Tell Chromium where to save downloaded files
     const client = await page.createCDPSession();
     await client.send('Page.setDownloadBehavior', {
       behavior: 'allow',
@@ -126,7 +130,7 @@ app.post('/fetch', async (req, res) => {
   }
 });
 
-// Serve the downloaded file and remove it afterward to keep container disk clean
+// Serve the downloaded file and delete it afterward to free ephemeral disk space
 app.get('/download/:file', (req, res) => {
   const safeName = path.basename(req.params.file);
   const filePath = path.join(DOWNLOAD_DIR, safeName);
@@ -143,7 +147,6 @@ app.get('/download/:file', (req, res) => {
   });
 });
 
-// Helper: Wait for a brand-new completed file in DOWNLOAD_DIR
 function waitForNewDownload(dir, beforeFiles, timeout = 60000) {
   return new Promise((resolve, reject) => {
     const start = Date.now();
