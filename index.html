@@ -71,16 +71,17 @@
 
 <!-- MANUAL DJ INTERFACE (Matches hand-drawn sketch) -->
 <div id="manualDJ" style="display:none;">
+  <div class="dj-header">
+    <h2>Manual DJ</h2>
+    <button id="closeMan" class="pri">Back to Auto DJ</button>
+  </div>
   
   <!-- DECK A -->
   <div class="dj-deck-section">
-    <!-- Progress Bar -->
     <div class="dj-progress-wrap">
       <input type="range" id="progressA" min="0" max="100" value="0" step="0.1">
     </div>
-    
     <div class="dj-deck-content">
-      <!-- Left: Tempo & Buttons -->
       <div class="dj-col-controls">
         <div class="dj-tempo">
            <input type="range" id="tempoA" min="-10" max="10" value="0">
@@ -92,8 +93,6 @@
           <button id="syncA" class="dj-btn">SYNC</button>
         </div>
       </div>
-
-      <!-- Center: Vinyl -->
       <div class="dj-col-vinyl">
         <div class="dj-vinyl-wrap">
           <div class="dj-disc" id="discA" style="background:#f27b19;">
@@ -102,8 +101,6 @@
         </div>
         <div id="songA" class="dj-song-title">No track loaded</div>
       </div>
-
-      <!-- Right: Video Box -->
       <div class="dj-col-video">
         <div class="dj-video-box" id="vidBoxA">
           <img id="vidImgA" src="" alt="">
@@ -123,18 +120,15 @@
        <svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z" fill="none" stroke="currentColor" stroke-width="2"/></svg>
        <span>FX</span>
     </div>
-    
     <div class="dj-master-vol">
       <input type="range" id="masterVol" min="0" max="100" value="100">
       <span>MASTER</span>
     </div>
-
     <div class="dj-crossfader">
       <span>A</span>
       <input type="range" id="crossfader" min="0" max="100" value="50">
       <span>B</span>
     </div>
-
     <div class="dj-rec-btn">
       <button id="recordMix">REC</button>
     </div>
@@ -143,7 +137,6 @@
   <!-- DECK B -->
   <div class="dj-deck-section">
     <div class="dj-deck-content">
-      <!-- Left: Buttons -->
       <div class="dj-col-controls">
         <div class="dj-buttons-stack">
           <button id="syncB" class="dj-btn">SYNC</button>
@@ -151,8 +144,6 @@
           <button id="cueB" class="dj-btn">CUE</button>
         </div>
       </div>
-
-      <!-- Center: Vinyl -->
       <div class="dj-col-vinyl">
         <div class="dj-vinyl-wrap">
           <div class="dj-disc" id="discB" style="background:#1ba1e2;">
@@ -161,8 +152,6 @@
         </div>
         <div id="songB" class="dj-song-title">No track loaded</div>
       </div>
-
-      <!-- Right: Video Box -->
       <div class="dj-col-video">
         <div class="dj-video-box" id="vidBoxB">
           <img id="vidImgB" src="" alt="">
@@ -174,16 +163,11 @@
         </div>
       </div>
     </div>
-    
-    <!-- Bottom: Tempo B -->
     <div class="dj-tempo-bottom">
        <input type="range" id="tempoB" min="-10" max="10" value="0">
        <span>TEMPO</span>
     </div>
   </div>
-
-  <!-- Close Button floating top right -->
-  <button id="closeMan" class="pri" style="position:absolute; top:15px; right:15px; z-index:10; padding: 8px 16px;">Exit DJ</button>
 </div>
 
 <div id="home"><div class="hc glass" id="hc"></div></div>
@@ -232,26 +216,11 @@
     <option value="theatre">Theatre (8D Spatial)</option>
     <option value="custom">Custom</option>
   </select></div>
-  <div class="eq-bar">
-    <label>60Hz <span id="eq60Val">0</span></label>
-    <input type="range" class="eq-slider" id="eq60" min="-10" max="10" value="0">
-  </div>
-  <div class="eq-bar">
-    <label>230Hz <span id="eq230Val">0</span></label>
-    <input type="range" class="eq-slider" id="eq230" min="-10" max="10" value="0">
-  </div>
-  <div class="eq-bar">
-    <label>910Hz <span id="eq910Val">0</span></label>
-    <input type="range" class="eq-slider" id="eq910" min="-10" max="10" value="0">
-  </div>
-  <div class="eq-bar">
-    <label>3.6kHz <span id="eq3600Val">0</span></label>
-    <input type="range" class="eq-slider" id="eq3600" min="-10" max="10" value="0">
-  </div>
-  <div class="eq-bar">
-    <label>14kHz <span id="eq14000Val">0</span></label>
-    <input type="range" class="eq-slider" id="eq14000" min="-10" max="10" value="0">
-  </div>
+  <div class="eq-bar"><label>60Hz <span id="eq60Val">0</span></label><input type="range" class="eq-slider" id="eq60" min="-10" max="10" value="0"></div>
+  <div class="eq-bar"><label>230Hz <span id="eq230Val">0</span></label><input type="range" class="eq-slider" id="eq230" min="-10" max="10" value="0"></div>
+  <div class="eq-bar"><label>910Hz <span id="eq910Val">0</span></label><input type="range" class="eq-slider" id="eq910" min="-10" max="10" value="0"></div>
+  <div class="eq-bar"><label>3.6kHz <span id="eq3600Val">0</span></label><input type="range" class="eq-slider" id="eq3600" min="-10" max="10" value="0"></div>
+  <div class="eq-bar"><label>14kHz <span id="eq14000Val">0</span></label><input type="range" class="eq-slider" id="eq14000" min="-10" max="10" value="0"></div>
 
   <h3>Data and video</h3>
   <label>Data saver <select id="ds"><option value="auto">Auto (low data on phones and mobile data)</option><option value="on">Always low data</option><option value="off">Full quality</option></select></label>
@@ -261,7 +230,6 @@
   <label>Song plays <select id="mode"><option value="sec">fixed</option><option value="half">half</option><option value="full">whole</option></select><input id="sec" type="number" value="60" min="10">s</label>
   <label>DJ crossfade <input id="fade" type="number" value="8" min="1" max="30">s</label>
   
-  <!-- Transition style is locked to crossfade to match your request -->
   <select id="fstyle" style="display:none"><option value="crossfade">Crossfade (smooth)</option></select>
   <select id="fx" style="display:none"><option value="blend">Smooth blend only</option></select>
 
