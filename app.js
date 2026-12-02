@@ -32,7 +32,14 @@ if(API_KEY){$('key').value=API_KEY;$('setup').style.display='none'}
 const IOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const MOB=IOS||/Android/i.test(navigator.userAgent)||matchMedia('(pointer:coarse)').matches;
 const NC=navigator.connection||{};
-
+/* --- Download button: design only for now, it does nothing yet --- */
+(function(){
+  const b=document.createElement('button');
+  b.className='dl-btn';b.title='Download';b.setAttribute('aria-label','Download');
+  b.innerHTML='<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
+  b.onclick=()=>say('Downloads are coming soon',[],3000);
+  const box=$('box');if(box)box.appendChild(b);
+})();
 const GENRES=[['Afrobeats','Afrobeats hits'],['Nigerian','Nigerian music hits'],['Amapiano','Amapiano mix'],['UK Drill','UK drill'],['UK Rap','UK rap hits'],['Afroswing','Afroswing hits'],['Hip Hop','hip hop hits'],['R&B','R&B hits'],['Dancehall','dancehall hits'],['Lo-fi','lofi chill songs'],['House','house music mix'],['Pop','pop hits']];
 GENRES.forEach(([l,q])=>{const b=document.createElement('button');b.className='chip';b.textContent=l;b.dataset.q=q;b.onclick=()=>b.classList.toggle('on');$('chips').appendChild(b)});
 
@@ -954,11 +961,66 @@ addEventListener('keydown',e=>{
 
 setVideo(false);render();showHome();
 
-/* --- Download button: design only for now, it does nothing yet --- */
-(function(){
-  const b=document.createElement('button');
-  b.className='dl-btn';b.title='Download';b.setAttribute('aria-label','Download');
-  b.innerHTML='<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
-  b.onclick=()=>say('Downloads are coming soon',[],3000);
-  const box=$('box');if(box)box.appendChild(b);
+/* --- Download Button Feature --- */
+(function initDownloadButton() {
+  // 1. Create the button and add it to the bottom-right of the playing box
+  const dlBtn = document.createElement('button');
+  dlBtn.className = 'dl-btn';
+  dlBtn.title = 'Download this file';
+  dlBtn.innerHTML = `<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
+  
+  // Attach it to the video/poster box container
+  const box = $('box');
+  if (box) box.appendChild(dlBtn);
+
+  // 2. Track the current song ID/URL so we know what to send to the server
+  let currentTargetLink = '';
+  
+  // Hook into the app's existing `setNow` function to know when the song changes
+  const originalSetNow = window.setNow;
+  window.setNow = function(t) {
+    originalSetNow.apply(this, arguments);
+    // Note: Change this to whatever specific link/ID you need to send to the backend
+    // Right now it sends the YouTube link. If you need the original file URL, extract it here.
+    currentTargetLink = 'https://www.youtube.com/watch?v=' + t.id; 
+  };
+
+  // 3. Handle the click event
+  dlBtn.addEventListener('click', async () => {
+    if (!currentTargetLink) return alert('No song is currently playing.');
+
+    // Set loading state
+    dlBtn.classList.add('loading');
+    dlBtn.innerHTML = `<svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`; // Loading spinner
+
+    try {
+      // Send the link to your Node.js backend
+      const response = await fetch('http://localhost:3000/fetch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ link: currentTargetLink })
+      });
+
+      const data = await response.json();
+
+      if (data.success) {
+        // Trigger the download for the user
+        const a = document.createElement('a');
+        a.href = 'http://localhost:3000' + data.downloadUrl;
+        a.download = data.file;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        say('Download started!', [], 3000);
+      } else {
+        say('Download failed: ' + data.error, [], 4000);
+      }
+    } catch (err) {
+      say('Could not reach the download server. Is it running?', [], 4000);
+    } finally {
+      // Reset button state
+      dlBtn.classList.remove('loading');
+      dlBtn.innerHTML = `<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
+    }
+  });
 })();
