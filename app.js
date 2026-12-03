@@ -17,7 +17,7 @@ albums:ic('<rect x="9" y="6" width="7" height="12" rx="1.5"/><path d="M5 8v8M19 
 $('prev').innerHTML=ICON.prev;$('pp').innerHTML=ICON.play;$('skip').innerHTML=ICON.next;$('radio').innerHTML=ICON.radio;$('mark').innerHTML=ICON.mark;$('jump').innerHTML=ICON.jump;$('liked').innerHTML=ICON.heart+' Liked videos';
 $('bLove').innerHTML=ICON.heart;$('bSearch').innerHTML=ICON.search;$('bPads').innerHTML=ICON.grid;$('bSet').innerHTML=ICON.sliders;$('bQ').innerHTML=ICON.list;$('bAlb').innerHTML=ICON.albums;$('bHome').innerHTML=ICON.home;
 $('fprev').innerHTML=ICON.prev;$('fpp').innerHTML=ICON.play;$('fnext').innerHTML=ICON.next;$('fexit').innerHTML=ICON.x;
-document.querySelectorAll('.x').forEach(b=>{b.innerHTML=ICON.x;b.onclick=()=>b.closest('.sheet').classList.remove('open')});
+document.querySelectorAll('.x').forEach(b=>{b.innerHTML=ICON.x;b.onclick=e=>{e.stopPropagation();const s=b.closest('.sheet,#side');if(s)s.classList.remove('open')}});
 
 const st=[0,0],deckVid=['',''];let learned=LS.get('adjLearn',{}),loved=LS.get('adjLoved',{}),myList=LS.get('adjMyList',[]);
 let P=[],ready=0,active=0,idx=0,fading=false,running=false,paused=false,token=null,queue=[],pre=null,fd=null,xt=[0,0],sugg=[0,0],pending=null,resumeAt=null;
@@ -956,7 +956,7 @@ $('fplay').onclick=()=>mixTo(Math.round(FL.target),3);
 $('fnextq').onclick=()=>{const i=Math.round(FL.target);if(i===idx||!queue[i])return;const [t]=queue.splice(i,1);const at=i<idx?idx:idx+1;queue.splice(at,0,t);if(i<idx)idx--;pre=null;FL.user=0;render();say('Plays next: '+t.title,[],2500)};
 $('bAlb').onclick=()=>{const mobile=innerWidth<=900;document.body.classList.toggle(mobile?'showflow':'noflow');$('bAlb').classList.toggle('on',mobile?document.body.classList.contains('showflow'):!document.body.classList.contains('noflow'));setTimeout(layoutDecks,50)};if(innerWidth>900)$('bAlb').classList.add('on');
 
-function openSheet(id){document.querySelectorAll('.sheet').forEach(x=>x.classList.remove('open'));if(id)$(id).classList.add('open')}
+function openSheet(id){document.querySelectorAll('.sheet,#side').forEach(x=>x.classList.remove('open'));if(id)$(id).classList.add('open')}
 [['bSearch','shFind'],['bPads','shPads'],['bSet','shSet'],['bQ','side'],['bMyList','myList']].forEach(([b,s])=>{
   if(s==='myList'){
     $(b).onclick=()=>{
