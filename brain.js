@@ -7,7 +7,8 @@
    6. STRICT GENRE & TEMPERATURE LOCK: Keeps the vibe consistent.
    7. ARTIST MOOD LOCK: starting from one artist or song locks the session on that artist (energy guard still applies).
    8. CLASSIC ERA: an old starting song (year, title, channel, tags, description) switches the session to classic songs automatically.
-   9. 10-SONG SLOTS: 6 same-artist classics, 2 similar classic artists, 1 newer song by the artist, 1 tempo-matched song. */
+   9. 10-SONG SLOTS: 6 same-artist classics, 2 similar classic artists, 1 newer song by the artist, 1 tempo-matched song.
+   10. RADIO HOOKS: djCtx / djEra / djEn / djSlots let radio.js build the endless radio with these same rules (see radio.js, section 4b). */
 (()=>{
 const J=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v==null?d:v}catch(e){return d}};
 const W=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -91,6 +92,13 @@ function restoreLock(l){
   if(l&&l.on&&l.key){Object.assign(LK,{on:true,key:l.key,name:l.name||'',genre:l.genre||'',fams:l.fams||[],classic:!!l.classic,why:l.why||'',n:+l.n||0,last:l.last||''});LK.known=new Set(queue.map(t=>t.id))}
   lockUI();
 }
+// ONE place that reads the starting song (genre families, genre name, "is it old?"). The lock AND the radio builder both use it,
+// so they can never disagree about the mood.
+async function moodOf(seed,name){
+  const[m]=await Promise.all([meta1(seed),ensureEra([seed.id])]);
+  return{m,fams:famsOf([m.title,...(m.tags||[]),...(m.topics||[]),m.desc||'',name].join(' | ')),genre:(profile(m).g[0]||''),why:classicWhy(seed,m)};
+}
+const seedArt=s=>{try{return(window.normSeed?normSeed(s).art:names(s).art)||names(s).art}catch(e){return''}};
 // counted = the starting song is already playing, validate = make sure the queue really is mostly this artist
 function beginLock(name,seed,counted,validate){
   const key=artKey(name||'');
@@ -101,14 +109,13 @@ function beginLock(name,seed,counted,validate){
   lockUI();
   (async()=>{
     try{
-      const[m]=await Promise.all([meta1(seed),ensureEra([seed.id])]);
+      const k=await moodOf(seed,name);
       if(LK!==mine)return;                                                  // another session started meanwhile
-      LK.fams=famsOf([m.title,...(m.tags||[]),...(m.topics||[]),m.desc||'',name].join(' | '));
-      LK.genre=(profile(m).g[0]||'');
-      const why=classicWhy(seed,m);LK.classic=!!why;LK.why=why;
+      LK.fams=k.fams;LK.genre=k.genre;
+      const why=k.why;LK.classic=!!why;LK.why=why;
       lockUI();
       say('Locked on '+name+(why?' · Classic era ('+why+')':''),[['Unlock',()=>clearLock()]],6000);
-      eraAhead();fillCatalog();
+      eraAhead();if(queue.length-idx<25)fillCatalog();                      // a radio that was just built is already full; a plain artist search is not
     }catch(e){}
   })();
   return true;
@@ -189,6 +196,11 @@ function lockedTempo(){
 // brings in more of the artist's catalog and similar classic artists when the queue is running thin (endless radio only)
 async function fillCatalog(){
   if(!LK.on||!radioOn||LK.filling||LK.fillN>=8||Date.now()-LK.fillAt<120000)return;
+  if(window.lockedRadio&&typeof extendRadio==='function'){                  // radio.js builds locked radios itself (same queries, same slot order, energy-checked):
+    const mine=LK;LK.filling=true;LK.fillAt=Date.now();LK.fillN++;          // ask it, instead of adding songs a second, unchecked way
+    try{if(!extending)await extendRadio()}catch(e){}finally{mine.filling=false}
+    return;
+  }
   const mine=LK;LK.filling=true;LK.fillAt=Date.now();const n=LK.fillN++;
   const nm=LK.name,g=LK.genre||'',mod=['','best','top','popular','hits'][n%5];
   const qs=LK.classic
@@ -216,6 +228,32 @@ window.djLock={
   clear(){clearLock()},
   classic(on){if(LK.on){LK.classic=!!on;LK.why=on?'set by you':'';lockUI();if(on){eraAhead();fillCatalog()}}},
   status(){return{on:LK.on,artist:LK.name,classic:LK.classic,why:LK.why,songsPlayed:LK.n,nextSlot:SLOTS[LK.n%SLOTS.length],lastSlotUsed:LK.slot}}
+};
+
+// ===================== HOOKS FOR radio.js: the radio builder asks the brain what mood to build for =====================
+window.djEn=en;                                    // the same energy guard everywhere
+window.djSlots=SLOTS;                              // the same 10-song pattern everywhere
+window.djEra={
+  of:eraOf,                                        // 'old' | 'new' | '?'
+  ensure:ensureEra,                                // fills in release years for ids we have not seen
+  feed(items){(items||[]).forEach(v=>{try{PUB[v.id]=parseEra(v)}catch(e){}});W('adjEra',PUB)}   // radio.js already downloaded these videos: reuse them, no second API call
+};
+let radioCtx=null;                                 // set while startRadio() runs: this radio's lock decision, made BEFORE the song list is built
+// null = build a general radio. Otherwise {key,name,genre,fams,classic,why,n} = build a locked radio for that artist.
+window.djCtx=async function(seed){
+  try{
+    if(radioCtx&&radioCtx.id===seed.id){
+      if(!radioCtx.lock)return null;               // startRadio(song,-1,{lock:false}) = general radio
+      if(!radioCtx.val)radioCtx.val=(async()=>{
+        const name=seedArt(seed);if(artKey(name).length<3)return null;
+        const k=await moodOf(seed,name);           // title, channel, tags, description and release year all count
+        return{key:artKey(name),name,genre:k.genre,fams:k.fams,classic:!!k.why,why:k.why,n:1};
+      })();
+      return await radioCtx.val;
+    }
+    if(LK.on)return{key:LK.key,name:LK.name,genre:LK.genre,fams:LK.fams,classic:LK.classic,why:LK.why,n:LK.n};   // endless radio extending a locked session
+  }catch(e){}
+  return null;
 };
 
 // --- GENRE & TEMPERATURE BOUNCER ---
@@ -525,11 +563,11 @@ setInterval(()=>{
   const _sr=window.startRadio;                                            // "radio from this song", links, home recommendations
   window.startRadio=async function(seed,i,opt){
     const q0=queue;seeding=true;
-    try{await _sr.apply(this,arguments)}finally{seeding=false}
+    radioCtx={id:seed.id,lock:!(opt&&opt.lock===false),val:null};         // radio.js reads this while it builds the list
+    try{await _sr.apply(this,arguments)}finally{seeding=false;radioCtx=null}
     if(queue===q0||!queue[0])return;
     if(opt&&opt.lock===false)return clearLock(true);                      // startRadio(song,-1,{lock:false}) = general radio
-    let nm='';try{nm=(window.normSeed?normSeed(seed).art:names(seed).art)||names(seed).art}catch(e){}
-    if(!beginLock(nm,queue[0],true,false))clearLock(true);
+    if(!beginLock(seedArt(seed),queue[0],true,false))clearLock(true);
   };
   const _er=window.extendRadio;
   window.extendRadio=async function(){const r=await _er.apply(this,arguments);if(LK.on)queue.forEach(t=>LK.known.add(t.id));return r};
