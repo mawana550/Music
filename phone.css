@@ -10,7 +10,7 @@
   #vTopL,#vTopR{position:fixed;z-index:35;display:flex;flex-direction:column;gap:10px;transition:opacity .25s;top:calc(env(safe-area-inset-top,0px) + 12px)}
   #vTopL{left:calc(env(safe-area-inset-left,0px) + 12px);align-items:flex-start}
   #vTopR{right:calc(env(safe-area-inset-right,0px) + 12px);align-items:flex-end}
-  body:has(.sheet.open) :is(#vTopL,#vTopR),body:has(#home.open) :is(#vTopL,#vTopR){opacity:0;pointer-events:none}
+  body:has(.sheet.open,#side.open) :is(#vTopL,#vTopR),body:has(#home.open) :is(#vTopL,#vTopR){opacity:0;pointer-events:none}
   .fab{display:grid;place-items:center;width:56px;height:56px;border-radius:50%;padding:0;color:#fff;cursor:pointer;
     border:1px solid rgba(255,255,255,.22);background:rgba(14,6,22,.66);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
     box-shadow:0 10px 24px -8px rgba(0,0,0,.75),0 0 22px -6px var(--c1);transition:transform .2s cubic-bezier(.3,1.6,.5,1),background .3s}
