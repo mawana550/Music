@@ -345,3 +345,9 @@ input[type=range].eq-slider::-webkit-slider-thumb{-webkit-appearance:none;width:
 @keyframes spinDl {
   100% { transform: rotate(360deg); }
 }
+
+/* close button on the start menu: stays at the top-left while the card scrolls */
+.hx{position:sticky;top:0;z-index:5;display:grid;place-items:center;width:42px;height:42px;margin:-8px 0 6px -8px;padding:0;border-radius:50%;
+  background:rgba(24,18,30,.82);border:1px solid rgba(255,255,255,.25);color:#fff;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.hx svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
+.hx:active{background:rgba(255,255,255,.22)}
