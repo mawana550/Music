@@ -26,7 +26,10 @@ try{$('gid').value=localStorage.getItem('gid')||''}catch(e){}
 const CLIENT_ID='';
 if(CLIENT_ID){$('gid').value=CLIENT_ID;$('setup').style.display='none';$('setup2').style.display='none';$('s2').style.display='';$('signin2').onclick=()=>$('signin').click()}
 
-const API_KEY='AIzaSyCBvxrD0Oiwnb93XBVqzQNrquN54SlpU04';
+/* YouTube API keys. Each key must come from a DIFFERENT Google Cloud project (a project has 10,000 quota units a day, shared by all its keys).
+   yt() uses the first key until Google says its daily quota is used up, then moves to the next one; keys come back after midnight Pacific Time. */
+const API_KEYS=['AIzaSyCBvxrD0Oiwnb93XBVqzQNrquN54SlpU04','PASTE_SECOND_KEY_HERE','PASTE_THIRD_KEY_HERE'];
+const API_KEY=API_KEYS.find(k=>/^AIza/.test(k))||'';
 if(API_KEY){$('key').value=API_KEY;$('setup').style.display='none'}
 
 const IOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
@@ -467,13 +470,47 @@ function mkScrub(bar,prog,knob){
 }
 mkScrub($('pbar'),$('prog'),$('knob'));mkScrub($('fbar'),$('fprog'),null);
 
+/* ---- multi-key YouTube API access ---- */
+const KEY_OK=k=>/^AIza[\w-]{30,}$/.test(k);
+const keyPool=()=>[...new Set([...API_KEYS,...String($('key').value||'').split(/[\s,;]+/)].map(x=>x.trim()).filter(KEY_OK))];   // the 3 keys above + any pasted in the key box (comma separated)
+const ptDay=()=>{try{return new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles'}).format(new Date())}catch(e){return new Date().toISOString().slice(0,10)}};   // Google's quota resets at midnight Pacific
+const keyDead=()=>{try{return JSON.parse(localStorage.getItem('ykdead')||'{}')}catch(e){return{}}};
+const markDead=k=>{const d=keyDead(),t=ptDay();Object.keys(d).forEach(x=>{if(d[x]!==t)delete d[x]});d[k]=t;try{localStorage.setItem('ykdead',JSON.stringify(d))}catch(e){}};
+const errWhy=j=>{const e=j&&j.error;return(e&&e.errors&&e.errors[0]&&e.errors[0].reason)||''};
+const isQuota=j=>/quotaExceeded|dailyLimitExceeded/.test(errWhy(j))||/exceeded your .*quota/i.test((j&&j.error&&j.error.message)||'');
+const isKeyBad=j=>isQuota(j)||/keyInvalid|ipRefererBlocked|accessNotConfigured/.test(errWhy(j))||/API key not valid|API_KEY_INVALID|API key expired/i.test(JSON.stringify((j&&j.error)||''));
+const isBurst=j=>/rateLimitExceeded|userRateLimitExceeded/.test(errWhy(j));      // too many calls per second: try another key for this call only
+window.ytKeys={status:()=>{const d=keyDead(),t=ptDay();return keyPool().map((k,i)=>({key:i+1,ends:'…'+k.slice(-4),usedUpToday:d[k]===t}))},reset:()=>{try{localStorage.removeItem('ykdead')}catch(e){}}};
 async function yt(path){
-  const key=$('key').value.trim();
-  if(!token&&!key)throw new Error('Paste a YouTube API key first (Guest mode).');
-  const r=await fetch('https://www.googleapis.com/youtube/v3/'+path+(token?'':'&key='+encodeURIComponent(key)),token?{headers:{Authorization:'Bearer '+token}}:{});
-  const j=await r.json();
-  if(j.error){if(token){token=null;$('auth').textContent='Session ended. Sign in again.';if(CLIENT_ID)$('s2').style.display=''}throw new Error(j.error.message)}
-  return j;
+  const url=path=>'https://www.googleapis.com/youtube/v3/'+path;
+  if(token){
+    const r=await fetch(url(path),{headers:{Authorization:'Bearer '+token}});
+    const j=await r.json();
+    if(!j.error)return j;
+    if(!isQuota(j)||!keyPool().length){token=null;$('auth').textContent='Session ended. Sign in again.';if(CLIENT_ID)$('s2').style.display='';throw new Error(j.error.message)}
+    /* the signed-in account's quota is used up: stay signed in and carry on with the API keys below */
+  }
+  const pool=keyPool();
+  if(!pool.length)throw new Error('Paste a YouTube API key first (Guest mode).');
+  const skip=new Set(),dead=keyDead();let last=null,burned=0;
+  for(;;){
+    const live=pool.filter(k=>dead[k]!==ptDay()&&!skip.has(k));
+    if(!live.length)break;
+    const key=live[0],r=await fetch(url(path)+'&key='+encodeURIComponent(key));
+    const j=await r.json();
+    if(!j.error)return j;
+    last=j;
+    if(isBurst(j)){skip.add(key);continue}
+    if(isKeyBad(j)){
+      markDead(key);dead[key]=ptDay();burned++;
+      const next=pool.find(k=>dead[k]!==ptDay()&&!skip.has(k));
+      try{say(isQuota(j)?'YouTube key '+(pool.indexOf(key)+1)+' used up its daily quota.'+(next?' Switched to key '+(pool.indexOf(next)+1)+'.':''):'YouTube key '+(pool.indexOf(key)+1)+' was rejected.'+(next?' Switched to key '+(pool.indexOf(next)+1)+'.':''),[],4500)}catch(e){}
+      continue;
+    }
+    throw new Error(j.error.message);                                              // any other error: same as before
+  }
+  if(burned)throw new Error('All '+pool.length+' YouTube API keys are used up or rejected for today. Quota resets at midnight Pacific Time. Add another key (different Google Cloud project) to keep going.');
+  throw new Error((last&&last.error&&last.error.message)||'YouTube API is busy, try again in a moment.');
 }
 const dec=s=>{const t=document.createElement('textarea');t.innerHTML=s;return t.value};
 const OFFV=/official (music )?video|music video|\(official\)/i,OFFA=/official audio|\(audio\)|audio only|\| audio/i;
