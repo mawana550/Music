@@ -105,7 +105,7 @@ const end=()=>{inner.style.transition='';inner.style.transform='';cR.style.opaci
 box.addEventListener('pointerup',()=>{
   if(!g)return;const{dx,dy,t}=g;g=null;end();
   if(Math.abs(dx)>90&&Math.abs(dx)>Math.abs(dy)){dx>0?loveNow():(buzz(10),running&&document.getElementById('skip').click())}
-  else if(dy<-70)openTaste();
+  else if(dy<-70)openSheet('side');                 /* swipe up: the Up next list */
   else if(dy>70)showHome();
   else if(Math.abs(dx)<10&&Math.abs(dy)<10&&Date.now()-t<350){
     if(Date.now()-lastTap<320){lastTap=0;fsVideo()}
@@ -120,7 +120,7 @@ if(!RM)box.addEventListener('pointermove',e=>{
 });
 box.addEventListener('pointerleave',()=>{if(!g)inner.style.transform=''});
 if(!J('vibeHint',0)){
-  const h=mkEl('div','vhint','','Swipe the cover: right to love, left to mix next, up for your taste, down for the start menu. Double tap for full screen video');
+  const h=mkEl('div','vhint','','Swipe the cover: right to love, left to mix next, up for the Up next list, down for the start menu. Double tap for full screen video');
   const hide=()=>{h.style.opacity=0;try{localStorage.setItem('vibeHint','1')}catch(e){}};
   setTimeout(hide,9000);box.addEventListener('pointerup',hide,{once:true});
 }
