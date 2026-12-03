@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const puppeteer = require('puppeteer');
 const path = require('path');
+const ytm = require('./ytm');
 
 const app = express();
 app.use(cors());
@@ -26,6 +27,18 @@ app.get('/', (req, res) => {
 
 app.get('/health', (req, res) => {
   res.status(200).json({ ok: true });
+});
+
+// YouTube Music radio for a song: GET /radio?v=VIDEOID&pages=3  ->  { items:[{id,title,artists,ch,sec,type}] }
+app.get('/radio', async (req, res) => {
+  const v = String(req.query.v || '');
+  if (!/^[\w-]{11}$/.test(v)) return res.status(400).json({ error: 'bad video id' });
+  try {
+    res.json({ items: await ytm.radio(v, Math.min(5, +req.query.pages || 3)) });
+  } catch (e) {
+    console.error('Radio error:', e.message);
+    res.status(502).json({ error: e.message });
+  }
 });
 
 app.post('/fetch', async (req, res) => {
