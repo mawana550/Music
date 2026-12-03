@@ -28,7 +28,7 @@ if(CLIENT_ID){$('gid').value=CLIENT_ID;$('setup').style.display='none';$('setup2
 
 /* YouTube API keys. Each key must come from a DIFFERENT Google Cloud project (a project has 10,000 quota units a day, shared by all its keys).
    yt() uses the first key until Google says its daily quota is used up, then moves to the next one; keys come back after midnight Pacific Time. */
-const API_KEYS=['AIzaSyCBvxrD0Oiwnb93XBVqzQNrquN54SlpU04','PASTE_SECOND_KEY_HERE','PASTE_THIRD_KEY_HERE'];
+const API_KEYS=['AIzaSyCBvxrD0Oiwnb93XBVqzQNrquN54SlpU04','AIzaSyDPfi3YCaaIWsMm2ntGuCYoYfwyjgwqgp8','PASTE_THIRD_KEY_HERE'];
 const API_KEY=API_KEYS.find(k=>/^AIza/.test(k))||'';
 if(API_KEY){$('key').value=API_KEY;$('setup').style.display='none'}
 
