@@ -6,6 +6,10 @@
    3. Filtering:  non-music, mixes and compilations, clips under 45 s, songs over 5 min, same song twice (by videoId AND by artist+title).
    4. Ranking:    seed artist, collaborators and the same genre family first, genre and region conflicts pushed out, artists spaced apart.
 
+   5. Locked radio: when brain.js has the session locked on an artist, the list is built by the brain's rules instead of steps 4's spacing:
+                  the artist's classic songs first (6 of 10), similar classic artists (2), one newer song by the artist (1) and one tempo match (1),
+                  every song checked against the energy guard. Old/new is detected from the seed song itself, even if you never type "classic".
+
    Settings (optional), in the browser console:  localStorage.adjRadioCfg = '{"minSec":45,"maxSec":300,"size":40,"useYTM":true}'  */
 (()=>{
 'use strict';
@@ -67,6 +71,7 @@ async function fullDetails(ids){
           desc:(v.snippet.description||'').slice(0,400),full:1};
         durs[v.id]=isoSec(v.contentDetails&&v.contentDetails.duration);
       });
+      try{if(window.djEra)window.djEra.feed(j.items)}catch(e){}      /* release years for the brain's classic-era check, from the same download */
     }catch(e){break}
   }
 }
@@ -127,6 +132,99 @@ function arrange(pool,n,sn){
   return out;
 }
 
+/* ---------------------------------------------------------------- 4b. LOCKED RADIO: artist mood lock + classic era + 10-song slots
+   Used only when brain.js says this session is locked (window.djCtx). A general radio ({lock:false}) keeps the normal ranking above.
+   Same rules as the brain's slot picker:  A = same artist (classic) · S = similar artist, same genre + era · N = newer song by the artist
+   (only if energy AND tempo fit) · T = tempo match.  The energy guard (|energy difference| < 2) is checked against the song before it. */
+const SL=()=>window.djSlots||['A','A','S','A','T','A','A','S','A','N'];
+const en2=t=>window.djEn?window.djEn(t):energy((t.title||'')+' '+(t.ch||''));
+const bp2=t=>window.bpmEst?window.bpmEst(t):100;
+const era2=t=>window.djEra?window.djEra.of(t):'?';
+const SLOT_ORDER={A:'AST',N:'NAT',S:'SAT',T:'TAS'};          /* what to try if the first choice has nobody that fits */
+
+function genreOK2(c,sp,ctx){                                   /* for songs by OTHER artists (same rule as the brain's genreOK) */
+  const h=hayOf(c),cf=famsOf(h);
+  if(ctx.fams.length&&cf.length&&!cf.some(k=>ctx.fams.includes(k)))return false;
+  if(sp.gospel&&!cf.includes('gospel'))return false;
+  if(sp.amapiano&&!(wordIn('amapiano',h)||wordIn('log drum',h)||wordIn('yanos',h)))return false;
+  return true;
+}
+function lockQueries(ctx,kind,r){                              /* r = round, so every "extend" asks for different songs */
+  const nm=ctx.name,g=ctx.genre||'',mod=['','best','top','hits','popular'][r%5],Y=new Date().getFullYear();
+  if(kind==='own')return ctx.classic
+    ?[[nm+' '+mod+' songs',25,'viewCount'],[nm+' old school classics '+mod,20],...(r%3===0?[[nm+' new song '+Y,10,'date']]:[])]
+    :[[nm+' '+mod+' songs',25,'viewCount'],[nm+' feat ft '+mod,20]];
+  return ctx.classic
+    ?[['songs like '+nm+' '+g+' throwback classics '+mod,25],[g+' old school classics '+mod,20]]
+    :[['songs like '+nm+' '+g+' '+mod,25]];
+}
+async function lockFetch(ctx,st,kind){
+  const r=kind==='own'?st.rOwn++:st.rSim++;
+  const res=(await Promise.all(lockQueries(ctx,kind,r).map(([q,k,o])=>search(q.replace(/\s+/g,' ').trim(),k,o).catch(()=>[])))).flat();
+  return res.map(t=>({...t,src:kind==='own'?'artist':'related'}));
+}
+/* builds the list in the 10-song pattern, one song at a time, each checked against the song before it */
+function arrangeSlots(pool,n,ctx,sp,from,slot0){
+  const cl=ctx.classic,SLOTS=SL();
+  const V=pool.map(c=>{const own=byArt(c,ctx.key),era=era2(c);
+    return{c,own,era,bpm:bp2(c),e:en2(c),a:c.n.ak,g:own||genreOK2(c,sp,ctx),sc:c.score+(cl?(era==='old'?2.5:era==='new'?-9:0):0)}});
+  const used=new Set(),out=[],sim={};
+  let prev=from;
+  const best=(list,f)=>{let b=null,bs=-1e9;for(const v of list){const s=f(v)+Math.random()*1.2;if(s>bs){bs=s;b=v}}return b};
+  for(let k=0;k<n;k++){
+    const kind=SLOTS[(slot0+k)%SLOTS.length],pe=en2(prev),pb=bp2(prev),pa=(prev.n||normSeed(prev)).ak,last3=out.slice(-3).map(v=>v.a);
+    const free=V.filter(v=>!used.has(v)&&Math.abs(v.e-pe)<2);                       /* ENERGY GUARD: no slow-to-fast (or fast-to-slow) clash */
+    const eraOK=v=>!cl||v.era!=='new';                                              /* classic slots never take a newer release */
+    const pen=v=>Math.abs(v.e-pe)*5+Math.abs(v.bpm-pb)/20;
+    const pick={
+      A:()=>best(free.filter(v=>v.own&&eraOK(v)),v=>v.sc-pen(v)),
+      N:()=>cl?best(free.filter(v=>v.own&&v.era==='new'&&v.e===pe&&Math.abs(v.bpm-pb)<=15),v=>v.sc-Math.abs(v.bpm-pb)/10):null,
+      S:()=>best(free.filter(v=>!v.own&&v.g&&eraOK(v)&&v.a!==pa&&!last3.includes(v.a)&&(sim[v.a]||0)<2),v=>v.sc-pen(v)),
+      T:()=>best(free.filter(v=>(v.own||v.g)&&eraOK(v)&&v.a!==pa),v=>v.sc*.5-Math.abs(v.bpm-pb)/6-Math.abs(v.e-pe)*5+(v.own?1:0)),
+      F:()=>best(free.filter(v=>(v.own||v.g)&&eraOK(v)),v=>v.sc-pen(v))               /* last resort: only artist spacing is relaxed, mood / era / energy never are */
+    };
+    let got=null,how='';
+    for(const s of SLOT_ORDER[kind]+'F'){got=pick[s]();if(got){how=s;break}}
+    if(!got)break;                                                                   /* nothing fits the energy guard: stop here, better a short list than a clash */
+    used.add(got);out.push(got);prev=got.c;if(!got.own)sim[got.a]=(sim[got.a]||0)+1;
+    got.c.slot=kind+(how===kind?'':'>'+how);
+  }
+  return out.map(v=>v.c);
+}
+async function lockPool(seed,m,ext,ctx,cfg,sn,st){
+  const want=ext?30:cfg.size,cl=ctx.classic,sp=st.sp;
+  st.sp.lock=ctx;
+  const from=ext&&queue.length?queue[queue.length-1]:seed;                           /* the song the new ones will follow */
+  const slot0=ext?(((ctx.n||0)+queue.length-idx-1)%10+10)%10:1;                       /* keep counting the same 10-song cycle the brain is counting */
+  const pool=()=>{const S=new Set(queue.map(t=>t.id));S.add(seed.id);const K=new Set(queue.map(keyOf));K.add(sn.key);return st.ranked.filter(c=>!S.has(c.id)&&!K.has(c.n.key))};
+  const short=()=>{const p=pool(),ok=c=>!cl||era2(c)!=='new';
+    return{own:p.filter(c=>byArt(c,ctx.key)&&ok(c)).length<Math.ceil(want*.6),sim:p.filter(c=>!byArt(c,ctx.key)&&ok(c)&&genreOK2(c,sp,ctx)).length<Math.ceil(want*.2)}};
+  const take=()=>arrangeSlots(pool(),want,ctx,sp,from,slot0);
+  const add=async l=>ingest(l,st,sn,sp,m,cfg);
+
+  if(st.stage<1){                                                                    /* first call: YouTube Music radio + the artist's own songs, together */
+    st.stage=1;
+    const[y,o]=await Promise.all([cfg.useYTM?ytmFetch(seed.id):[],lockFetch(ctx,st,'own')]);
+    await add(y);await add(o);
+  }
+  let s=short();
+  if(s.own)await add(await lockFetch(ctx,st,'own'));                                 /* not enough of the artist's songs: ask again with different words */
+  if(s.sim)await add(await lockFetch(ctx,st,'sim'));                     /* not enough similar artists */
+  let out=take();
+  if(out.length<Math.min(want,15)&&st.sp.genres[0]&&!st.genreDone){                  /* still thin: one style-anchored search */
+    st.genreDone=true;const g=st.sp.genres[0];
+    await add((await search(g+(cl?' old school classics':'')+' songs like '+sn.art,25).catch(()=>[])).map(t=>({...t,src:'genre'})));
+    out=take();
+  }
+  if(out.length<Math.min(want,10)&&OLD&&st.stage<3){                                 /* last resort: the previous radio, through the same filters */
+    st.stage=3;
+    try{await add((await OLD(seed,m,ext)).map(t=>({...t,src:'old'})))}catch(e){}
+    out=take();
+  }
+  window.radioInfo={artist:ctx.name,classic:cl,why:ctx.why,slots:out.map(c=>c.slot||'?').join(' '),songs:out.length};   /* type radioInfo in the console to see what was built */
+  return out.map(c=>({id:c.id,title:c.title,ch:c.ch,chId:c.chId}));
+}
+
 /* ---------------------------------------------------------------- 2. sources */
 async function ytmFetch(id){
   if(!/^[\w-]{11}$/.test(id||''))return[];
@@ -165,6 +263,7 @@ async function ingest(list,st,sn,sp,m,cfg){
   await fullDetails(l.map(t=>t.id));
   l=l.filter(t=>hardOK(t,cfg,sn));
   if(!l.length)return;
+  if(sp.lock&&window.djEra)await window.djEra.ensure(l.map(t=>t.id));   /* locked radio: make sure every song's era is known before ranking */
   const chIds=[...new Set(l.map(t=>t.chId||(meta[t.id]&&meta[t.id].chId)).filter(Boolean))].slice(0,50);
   const countries=st.rc&&chIds.length?await countryOf(chIds):{};
   const ctx={rel:st.rel,rc:st.rc,countries};
@@ -175,13 +274,16 @@ async function ingest(list,st,sn,sp,m,cfg){
 }
 async function radioPoolV2(seed,m,ext){
   const cfg=CFG(),sn=normSeed(seed);
+  let ctx=null;try{ctx=window.djCtx?await window.djCtx(seed):null}catch(e){}        /* the brain's decision: locked on this artist (and classic?) or a general radio */
   let st=CACHE[seed.id];
   if(!st){
     const sp=seedProfile(sn,m);
-    st={sn,sp,m,ranked:[],stage:0,rel:new Map(),relUsed:new Set(),rc:''};
+    st={sn,sp,m,ranked:[],stage:0,rel:new Map(),relUsed:new Set(),rc:'',rOwn:0,rSim:0};
     try{st.rc=await regionFor(m,[])}catch(e){}
     CACHE[seed.id]=st;
   }
+  if(ctx)return lockPool(seed,m,ext,ctx,cfg,sn,st);
+  st.sp.lock=null;
   const want=ext?25:cfg.size;
   const take=()=>{const S=new Set(queue.map(t=>t.id));S.add(seed.id);const K=new Set(queue.map(keyOf));K.add(sn.key);
     return arrange(st.ranked.filter(c=>!S.has(c.id)&&!K.has(c.n.key)),want,sn)};
@@ -211,4 +313,5 @@ async function radioPoolV2(seed,m,ext){
 }
 window.radioPool=radioPoolV2;
 window.radioPoolOld=OLD;
+window.lockedRadio=true;                                      /* tells brain.js that this file builds locked radios, so the brain does not fetch a second copy */
 })();
