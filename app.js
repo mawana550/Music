@@ -477,7 +477,7 @@ async function yt(path){
 }
 const dec=s=>{const t=document.createElement('textarea');t.innerHTML=s;return t.value};
 const OFFV=/official (music )?video|music video|\(official\)/i,OFFA=/official audio|\(audio\)|audio only|\| audio/i;
-const MAXSEC=300,durs={};
+const MAXSEC=(()=>{try{const c=+JSON.parse(localStorage.getItem('adjRadioCfg')||'{}').maxSec;return c>0?c:300}catch(e){return 300}})(),durs={};
 const isoSec=d=>{const m=/^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(d||'');return m?(+m[1]||0)*86400+(+m[2]||0)*3600+(+m[3]||0)*60+(+m[4]||0):0};
 async function onlyShort(items){
   const need=[...new Set(items.map(t=>t.id).filter(id=>durs[id]==null))];
@@ -990,7 +990,7 @@ function showHome(){
   const h=new Date().getHours(),greet=h<5?'Late night vibes':h<12?'Good morning':h<18?'Good afternoon':'Good evening';
   const top=Object.keys(hist).sort((a,b)=>hist[b]-hist[a]).slice(0,4);
   const cur=q&&q.q&&q.q[q.i];
-  $('hc').innerHTML=`<h2>${greet}</h2><p>What are we playing?</p>
+  $('hc').innerHTML=`<button class="hx" id="hX" aria-label="Close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button><h2>${greet}</h2><p>What are we playing?</p>
   ${cur?`<div class="resume"><div class="cov"><img src="${thumb(cur.id)}" alt=""></div><div class="t"><small style="margin:0">Where you left off</small><b>${esc(cur.title)}</b><small>${fmt(q.t||0)} in · ${q.q.length-q.i} songs left in the queue</small><div class="rc"><button class="pri" id="hResume">Resume</button><button id="hFresh">Radio from this song</button></div></div></div>`:''}
   <h3 style="margin-top:18px">Quick start</h3><div class="chips" id="hChips"></div>
   ${top.length?`<div class="row"><button class="pri" id="hFav">Mix of my favorites: ${esc(top.slice(0,3).join(', '))}</button></div>`:''}
@@ -1007,9 +1007,11 @@ function showHome(){
   $('hLiked').onclick=()=>{$('home').classList.remove('open');$('liked').click()};
   $('hMyList').onclick=()=>{$('home').classList.remove('open');$('bMyList').click()};
   $('hSkip').onclick=()=>$('home').classList.remove('open');
+  $('hX').onclick=()=>$('home').classList.remove('open');
   $('home').classList.add('open');
 }
 $('home').addEventListener('pointerdown',e=>{if(e.target===$('home'))$('home').classList.remove('open')});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&$('home').classList.contains('open'))$('home').classList.remove('open')});
 $('bHome').onclick=showHome;
 
 const SET=['mode','sec','fade','sugg','lovefull','smart','vidskip','fxv','pfade','shuf','endless','ds','lights'];
