@@ -1,0 +1,309 @@
+--- brain.orig.js	2026-12-03 11:52:41.331966202 +0000
++++ work/Music-main/brain.js	2026-12-03 11:54:27.745901667 +0000
+@@ -4,7 +4,10 @@
+    3. Plays loved songs longer and songs you ignore shorter.
+    4. Remembers the queue and the exact second, and restores them when you come back.
+    5. Remembers your Google sign-in and renews it when it expires.
+-   6. STRICT GENRE & TEMPERATURE LOCK: Keeps the vibe consistent. */
++   6. STRICT GENRE & TEMPERATURE LOCK: Keeps the vibe consistent.
++   7. ARTIST MOOD LOCK: starting from one artist or song locks the session on that artist (energy guard still applies).
++   8. CLASSIC ERA: an old starting song (year, title, channel, tags, description) switches the session to classic songs automatically.
++   9. 10-SONG SLOTS: 6 same-artist classics, 2 similar classic artists, 1 newer song by the artist, 1 tempo-matched song. */
+ (()=>{
+ const J=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v==null?d:v}catch(e){return d}};
+ const W=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+@@ -24,12 +27,205 @@
+ const taste=()=>{const n=Date.now();if(!TC||n-TCt>2000){TC=J('adj_taste',{tr:{},ar:{}});TCt=n}return TC};
+ const score=(T,t)=>((T.tr||{})['yt'+t.id]||0)+.6*((T.ar||{})[ak(t)]||0);
+ 
++// ===================== ARTIST MOOD LOCK + CLASSIC ERA + 10-SONG SLOTS =====================
++const THIS_Y=new Date().getFullYear();
++const oldCut=()=>THIS_Y-(+J('adjDJCfg',{}).classicAge>0?+J('adjDJCfg',{}).classicAge:12);   /* "classic" = released this many years ago or more (default 12) */
++const WORDS=/\b(classics?|old[ -]?school|oldskool|throwbacks?|retro|vintage|oldies|golden (?:era|age|years))\b/i;
++const DECADE=/\b(?:19)?[5-9]0['’]?s\b|\b2000['’]?s\b/i;
++const minYear=s=>{const y=[...String(s||'').matchAll(/\b(19[5-9]\d|20[0-2]\d)\b/g)].map(m=>+m[1]).filter(v=>v<=THIS_Y);return y.length?Math.min(...y):null};
++const textOld=s=>WORDS.test(s)||DECADE.test(s);
++
++// release year per video id (kept in localStorage so the same song is never looked up twice)
++const PUB=J('adjEra',{});let eraFail=0;
++function parseEra(v){
++  const sn=v.snippet||{},desc=sn.description||'',ys=[];
++  const rel=desc.match(/Released on:\s*((?:19|20)\d\d)/i);if(rel)ys.push(+rel[1]);      // "Provided to YouTube" uploads
++  const rec=desc.match(/℗\s*((?:19|20)\d\d)/);if(rec)ys.push(+rec[1]);
++  const ty=minYear(sn.title);if(ty!=null)ys.push(ty);
++  const strong=ys.length>0;                                                            // a release year, not just an upload date
++  const py=+String(sn.publishedAt||'').slice(0,4);if(py>=2005)ys.push(py);
++  const ok=ys.filter(n=>n>=1950&&n<=THIS_Y);                                           // a song can't be newer than its earliest sign
++  return{y:ok.length?Math.min(...ok):null,w:!strong,txt:textOld((sn.tags||[]).join(' ')+' '+desc.slice(0,400))};   // w = year is only the upload date (re-uploads lie)
++}
++async function ensureEra(ids){
++  const need=[...new Set(ids)].filter(id=>id&&!PUB[id]);
++  if(!need.length||Date.now()-eraFail<20000)return;
++  for(let i=0;i<need.length;i+=50){
++    const part=need.slice(i,i+50);
++    try{
++      const j=await yt('videos?part=snippet&id='+part.join(','));
++      (j.items||[]).forEach(v=>PUB[v.id]=parseEra(v));
++      part.forEach(id=>{if(!PUB[id])PUB[id]={y:null,txt:false}});
++    }catch(e){eraFail=Date.now();break}
++  }
++  const ks=Object.keys(PUB);if(ks.length>3000)ks.slice(0,600).forEach(k=>delete PUB[k]);
++  W('adjEra',PUB);
++}
++// 'old' | 'new' | '?'  (? = year not known yet)
++function eraOf(t){
++  const p=PUB[t.id],ttl=(t.title||'')+' '+(t.ch||'');
++  if(textOld(ttl))return'old';
++  if(p&&p.y!=null)return(p.y<=oldCut()||(p.w&&p.txt))?'old':'new';
++  if(p&&p.txt)return'old';
++  const ty=minYear(ttl);if(ty!=null)return ty<=oldCut()?'old':'new';
++  return'?';
++}
++function classicWhy(t,m){
++  const p=PUB[t.id],ttl=(t.title||'')+' '+(t.ch||''),txt=[(m.tags||[]).join(' '),(m.desc||'').slice(0,400)].join(' ');
++  if(textOld(ttl))return'tagged classic / old school';
++  if(p&&p.y!=null){if(p.y<=oldCut())return'released '+p.y;return p.w&&((p&&p.txt)||textOld(txt))?'described as classic / old school':''}
++  if((p&&p.txt)||textOld(txt))return'described as classic / old school';
++  const ty=minYear(t.title);return ty!=null&&ty<=oldCut()?'title says '+ty:'';
++}
++
++// the session lock
++const blankLK=()=>({on:false,key:'',name:'',genre:'',fams:[],classic:false,why:'',n:0,last:'',known:new Set(),pick:'',slot:'',fillAt:0,fillN:0,filling:false});
++let LK=blankLK(),seeding=false,lockEl=null;
++const lockLive=()=>LK.on&&djOn;
++const ofArtist=t=>!!LK.key&&byArt(t,LK.key);
++const pubLK=()=>LK.on?{on:true,key:LK.key,name:LK.name,genre:LK.genre,fams:LK.fams,classic:LK.classic,why:LK.why,n:LK.n,last:LK.last}:null;
++function lockUI(){if(!lockEl)return;lockEl.firstChild.textContent=LK.on?'Artist lock: '+LK.name+(LK.classic?' · Classic era ('+LK.why+')':' · all eras'):'Artist lock: off';lockEl.lastChild.style.display=LK.on?'':'none'}
++function clearLock(quiet){const was=LK.on;LK=blankLK();lockUI();if(was&&!quiet)say('Artist lock off',[],2500)}
++function restoreLock(l){
++  LK=blankLK();
++  if(l&&l.on&&l.key){Object.assign(LK,{on:true,key:l.key,name:l.name||'',genre:l.genre||'',fams:l.fams||[],classic:!!l.classic,why:l.why||'',n:+l.n||0,last:l.last||''});LK.known=new Set(queue.map(t=>t.id))}
++  lockUI();
++}
++// counted = the starting song is already playing, validate = make sure the queue really is mostly this artist
++function beginLock(name,seed,counted,validate){
++  const key=artKey(name||'');
++  if(key.length<3||!seed)return false;
++  if(validate&&queue.filter(t=>byArt(t,key)).length<3)return false;
++  const mine=LK=blankLK();
++  Object.assign(LK,{on:true,key,name,n:counted?1:0,last:counted?seed.id:'',known:new Set(queue.map(t=>t.id))});
++  lockUI();
++  (async()=>{
++    try{
++      const[m]=await Promise.all([meta1(seed),ensureEra([seed.id])]);
++      if(LK!==mine)return;                                                  // another session started meanwhile
++      LK.fams=famsOf([m.title,...(m.tags||[]),...(m.topics||[]),m.desc||'',name].join(' | '));
++      LK.genre=(profile(m).g[0]||'');
++      const why=classicWhy(seed,m);LK.classic=!!why;LK.why=why;
++      lockUI();
++      say('Locked on '+name+(why?' · Classic era ('+why+')':''),[['Unlock',()=>clearLock()]],6000);
++      eraAhead();fillCatalog();
++    }catch(e){}
++  })();
++  return true;
++}
++let eraBusy=false;
++async function eraAhead(){
++  if(eraBusy||!LK.on||!LK.classic)return;eraBusy=true;
++  try{await ensureEra(queue.slice(idx,idx+45).map(t=>t.id))}finally{eraBusy=false}
++}
++// called on every song change: counts slots, notices when you started something else
++function lockTick(){
++  if(!LK.on||seeding)return;
++  const t=queue[idx];if(!t)return;
++  if(!LK.known.has(t.id)){
++    const win=queue.slice(Math.max(0,idx-2),idx+8),unk=win.filter(x=>!LK.known.has(x.id)).length;
++    if(unk>=win.length*.6)return clearLock();                               // the whole queue changed: a different session
++    LK.known.add(t.id);LK.last=t.id;return;                                 // one song you queued yourself: plays, but is not a slot
++  }
++  if(LK.last!==t.id){LK.last=t.id;LK.n++}
++  eraAhead();
++}
++
++// one 10-song cycle: A = same artist (classic), S = similar artist (same genre + era), T = tempo match, N = newer song by the artist
++const SLOTS=['A','A','S','A','T','A','A','S','A','N'];
++const WIN=40;
++const hayB=t=>{const x=meta[t.id];return(x?[x.title,x.ch,x.desc,...(x.tags||[]),...(x.topics||[])]:[t.title,t.ch]).join(' | ').toLowerCase()};
++const songKey=t=>{try{return window.normSeed?normSeed(t).key:(names(t).art+'|'+names(t).song).toLowerCase()}catch(e){return t.id}};
++function genreOK(t,cur){                                                    // for songs by OTHER artists
++  const tf=famsOf(hayB(t));
++  if(LK.fams.length&&tf.length&&!tf.some(k=>LK.fams.includes(k)))return false;
++  if((LK.fams.includes('gospel')||isGospel(cur))&&!isGospel(t)&&!tf.includes('gospel'))return false;
++  if(isAmapiano(cur)&&!isAmapiano(t))return false;
++  return true;
++}
++function slotPick(){
++  const T=taste(),cur=queue[idx];if(!cur)return;
++  for(let i=Math.min(queue.length,idx+12)-1;i>idx;i--)if(((T.tr||{})['yt'+queue[i].id]||0)<=-4)queue.splice(i,1);   // disliked songs still go
++  if(idx+1>=queue.length)return;
++  const hr=B.h[bucket()]||{},rec=J('adjRecent',[]).map(r=>r.id),ce=en(cur),cb=bpmEst(cur),ca=ak(cur).toLowerCase(),ck=songKey(cur),ra=B.recent.slice(-3);
++  const kind=SLOTS[LK.n%SLOTS.length],cand=[];
++  for(let i=idx+1;i<Math.min(queue.length,idx+1+WIN);i++){
++    const t=queue[i],d=Math.abs(en(t)-ce);
++    if(d>=2||songKey(t)===ck)continue;                                      // ENERGY GUARD (same rule as before) + not the song that is playing
++    const a=ak(t).toLowerCase();
++    cand.push({i,t,d,a,own:ofArtist(t),era:eraOf(t),bd:Math.abs(bpmEst(t)-cb),
++      sc:score(T,t)+Math.min(3,(hr[ak(t)]||0)*.4)-(rec.includes(t.id)?3:0)});
++  }
++  const okEra=c=>!LK.classic||c.era!=='new';                                // classic slots never take a newer release
++  const eraB=c=>LK.classic?(c.era==='old'?2.5:c.era==='?'?0:-9):0;
++  const pen=c=>c.d*5+c.bd/20;                                               // 1 energy step = 5 points, 20 BPM = 1 point
++  const best=(list,f)=>{let b=null,bs=-1e9;for(const c of list){const s=f(c)+Math.random()*1.2;if(s>bs){bs=s;b=c}}return b};
++  const pick={
++    A:()=>best(cand.filter(c=>c.own&&okEra(c)),c=>c.sc+eraB(c)-pen(c)),
++    N:()=>LK.classic?best(cand.filter(c=>c.own&&c.era==='new'&&c.d===0&&c.bd<=15),c=>c.sc-c.bd/10):null,   // only if energy AND tempo fit smoothly
++    S:()=>best(cand.filter(c=>!c.own&&okEra(c)&&genreOK(c.t,cur)&&c.a!==ca&&!ra.includes(c.a)),c=>c.sc+eraB(c)-pen(c)),
++    T:()=>best(cand.filter(c=>(c.own||genreOK(c.t,cur))&&okEra(c)&&c.sc>-1&&c.a!==ca),c=>c.sc*.5+eraB(c)-c.bd/6-c.d*5+(c.own?1:0))
++  };
++  const ORDER={A:'AST',N:'NAT',S:'SAT',T:'TAS'};
++  if(radioOn&&(cand.filter(c=>c.own&&okEra(c)).length<5||cand.filter(c=>!c.own&&okEra(c)&&genreOK(c.t,cur)).length<2))fillCatalog();
++  for(const k of ORDER[kind]){
++    const c=pick[k]();if(!c)continue;
++    LK.pick=c.t.id;LK.slot=kind+(k===kind?'':'>'+k);
++    if(c.i>idx+1){const[t]=queue.splice(c.i,1);queue.splice(idx+1,0,t)}
++    return;
++  }
++}
++// tempo nudge used while locked: only songs that belong to the active mood, never a random outside artist
++function lockedTempo(){
++  const nx=queue[idx+1];
++  if(!nx||(LK.pick&&nx.id===LK.pick))return;                                // slotPick chose this on purpose: leave it
++  const cur=queue[idx],ce=en(cur),cb=bpmEst(cur);
++  const fit=t=>Math.abs(en(t)-ce)<2&&(!LK.classic||eraOf(t)!=='new')&&(ofArtist(t)||genreOK(t,cur));
++  const d=t=>Math.abs(bpmEst(t)-cb);
++  let b=-1,bd=fit(nx)?d(nx):1e9;
++  for(let i=idx+2;i<Math.min(queue.length,idx+10);i++){const t=queue[i];if(fit(t)&&d(t)<bd-4){bd=d(t);b=i}}
++  if(b>idx+1){const[t]=queue.splice(b,1);queue.splice(idx+1,0,t)}
++}
++// brings in more of the artist's catalog and similar classic artists when the queue is running thin (endless radio only)
++async function fillCatalog(){
++  if(!LK.on||!radioOn||LK.filling||LK.fillN>=8||Date.now()-LK.fillAt<120000)return;
++  const mine=LK;LK.filling=true;LK.fillAt=Date.now();const n=LK.fillN++;
++  const nm=LK.name,g=LK.genre||'',mod=['','best','top','popular','hits'][n%5];
++  const qs=LK.classic
++    ?[[nm+' '+mod+' songs',25,'viewCount'],[nm+' old school classics',20],[nm+' new song '+THIS_Y,10,'date'],['songs like '+nm+' '+g+' throwback classics '+mod,25],[g+' old school classics',20]]
++    :[[nm+' '+mod+' songs',25,'viewCount'],['songs like '+nm+' '+g+' '+mod,25]];
++  try{
++    const res=(await Promise.all(qs.map(([q,k,o])=>search(q.replace(/\s+/g,' ').trim(),k,o).catch(()=>[])))).flat();
++    if(LK!==mine)return;
++    const have=new Set(queue.map(t=>t.id)),keys=new Set(queue.map(songKey));
++    let l=uniq(res).filter(t=>!have.has(t.id)&&!keys.has(songKey(t)));
++    await ensureEra(l.map(t=>t.id));
++    if(LK!==mine)return;
++    const cur=queue[idx]||queue[0];let fresh=0;
++    l=l.filter(t=>{
++      const e=eraOf(t);
++      if(ofArtist(t)){if(LK.classic&&e==='new')return++fresh<=3;return true}
++      return(!LK.classic||e==='old')&&genreOK(t,cur);
++    }).slice(0,30);
++    l.forEach(t=>{queue.push(t);LK.known.add(t.id)});
++    if(l.length){try{render()}catch(e){}}
++  }catch(e){}finally{mine.filling=false}
++}
++window.djLock={
++  set(name){const t=queue[idx];if(!t)return false;return beginLock(name||(window.normSeed?normSeed(t).art:names(t).art),t,true,false)},
++  clear(){clearLock()},
++  classic(on){if(LK.on){LK.classic=!!on;LK.why=on?'set by you':'';lockUI();if(on){eraAhead();fillCatalog()}}},
++  status(){return{on:LK.on,artist:LK.name,classic:LK.classic,why:LK.why,songsPlayed:LK.n,nextSlot:SLOTS[LK.n%SLOTS.length],lastSlotUsed:LK.slot}}
++};
++
+ // --- GENRE & TEMPERATURE BOUNCER ---
+ const isGospel = t => /gospel|worship|praise|christian|jesus/i.test((t?.title||'') + ' ' + (t?.ch||''));
+ const isAmapiano = t => /amapiano|yanos|log drum/i.test((t?.title||'') + ' ' + (t?.ch||''));
+ 
+ function smartPick(){
++  LK.pick='';
+   if(!smartOK||pre||queue.length<3||idx+2>=queue.length)return;
++  if(lockLive())return slotPick();                                       // artist lock on: the 10-song slot picker decides
+   if(radioOn)return;                                                     
+   const T=taste(),cur=queue[idx],hr=B.h[bucket()]||{},rec=J('adjRecent',[]).map(r=>r.id),ca=ak(cur);
+   
+@@ -81,6 +277,7 @@
+ 
+ function tempoPick(){
+   if(!djOn||!smartOK||pre||queue.length<3||idx+1>=queue.length)return;
++  if(lockLive())return lockedTempo();                                    // never overwrite a slot pick with an outside artist
+   
+   const cur = queue[idx];
+   const curTier = tierOf(cur);
+@@ -151,6 +348,7 @@
+ window.onTrack=function(){
+   const r=_ot.apply(this,arguments);
+   try{metaAhead()}catch(e){}
++  try{lockTick()}catch(e){}
+   try{const t=queue[idx],a=t&&ak(t);if(a){const h=B.h[bucket()]=B.h[bucket()]||{};h[a]=(h[a]||0)+1;
+     const ks=Object.keys(h);if(ks.length>80)ks.sort((x,y)=>h[x]-h[y]).slice(0,20).forEach(k=>delete h[k]);
+     B.recent=[...B.recent.slice(-5),a.toLowerCase()];saveB()}}catch(e){}
+@@ -171,7 +369,7 @@
+ window.saveQ=function(){
+   if(!queue.length)return;let c=0;try{c=P[active].getCurrentTime()||0}catch(e){}
+   const a=Math.max(0,idx-5);
+-  W('adjQ',{q:queue.slice(a,idx+400).map(({id,title,ch})=>({id,title,ch})),i:idx-a,t:Math.floor(c),radio:radioOn,src:SRC,at:Date.now()});
++  W('adjQ',{q:queue.slice(a,idx+400).map(({id,title,ch})=>({id,title,ch})),i:idx-a,t:Math.floor(c),radio:radioOn,src:SRC,lock:pubLK(),at:Date.now()});
+ };
+ ['pagehide','visibilitychange'].forEach(e=>addEventListener(e,()=>{if(running&&(e==='pagehide'||document.hidden))saveQ()}));
+ const _hs=window.hardStart;
+@@ -182,7 +380,7 @@
+ };
+ const Q=J('adjQ',null);
+ if(Q&&Q.q&&Q.q[Q.i]&&!running){
+-  queue=Q.q;idx=Q.i;radioOn=!!Q.radio;SRC=Q.src||SRC;
++  queue=Q.q;idx=Q.i;radioOn=!!Q.radio;SRC=Q.src||SRC;restoreLock(Q.lock);
+   const t=queue[idx];
+   try{setNow(t);render()}catch(e){}
+   const acts=[['Play from the start',()=>{$('home').classList.remove('open');hardStart(0)}]];
+@@ -241,9 +439,9 @@
+     $('hAuth').onclick=token?()=>say('You are signed in. Use Sign out in the search panel to leave.',[],3500):signIn;
+     const r=$('hResume'),q=J('adjQ',null);
+     if(r&&q&&q.q){
+-      r.onclick=()=>{$('home').classList.remove('open');queue=q.q;idx=q.i;radioOn=!!q.radio;hardStart(0)};
++      r.onclick=()=>{$('home').classList.remove('open');queue=q.q;idx=q.i;radioOn=!!q.radio;restoreLock(q.lock);hardStart(0)};
+       if((q.t||0)>5){const b=document.createElement('button');b.textContent='Resume at '+fmt(q.t);
+-        b.onclick=()=>{$('home').classList.remove('open');queue=q.q;idx=q.i;radioOn=!!q.radio;hardStart(q.t)};r.after(b)}
++        b.onclick=()=>{$('home').classList.remove('open');queue=q.q;idx=q.i;radioOn=!!q.radio;restoreLock(q.lock);hardStart(q.t)};r.after(b)}
+     }
+   }catch(e){}
+ };
+@@ -308,7 +506,41 @@
+   document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a[href="studio.html"]');if(a){e.preventDefault();openStudio()}},true);
+ }
+ 
+-{const bd=document.createElement('small');bd.style.cssText='display:block;margin-top:14px;opacity:.55';bd.textContent='Build 10: Locked Crossfade + Pads, Smooth EQ, Smart Skip';$('shSet').appendChild(bd)}
++// --- session starts: where the lock is set, kept or cleared ---
++{
++  const _pq=window.playQs;                                                // typed artist(s) / genre chips
++  window.playQs=async function(qs){
++    const q0=queue;let art=null;
++    try{
++      const l=Array.isArray(qs)?qs:[],gen=l.filter(q=>GENRES.some(g=>g[1]===q));
++      const arts=l.filter(q=>!gen.includes(q)).map(q=>String(q).replace(/\s+songs?$/i,'').trim()).filter(Boolean);
++      if(arts.length===1&&!gen.length)art=arts[0];                        // exactly one artist and no genre chip = artist session
++    }catch(e){}
++    seeding=true;
++    try{await _pq.apply(this,arguments)}finally{seeding=false}
++    if(queue===q0)return;                                                 // search failed or found nothing: keep whatever was locked
++    if(art&&beginLock(art,queue[0],true,true))radioSeed=queue.find(t=>ofArtist(t))||queue[0];   // endless radio extends from this artist
++    else clearLock(true);                                                 // genre-only or multi-artist mix: unlocked
++  };
++  const _sr=window.startRadio;                                            // "radio from this song", links, home recommendations
++  window.startRadio=async function(seed,i,opt){
++    const q0=queue;seeding=true;
++    try{await _sr.apply(this,arguments)}finally{seeding=false}
++    if(queue===q0||!queue[0])return;
++    if(opt&&opt.lock===false)return clearLock(true);                      // startRadio(song,-1,{lock:false}) = general radio
++    let nm='';try{nm=(window.normSeed?normSeed(seed).art:names(seed).art)||names(seed).art}catch(e){}
++    if(!beginLock(nm,queue[0],true,false))clearLock(true);
++  };
++  const _er=window.extendRadio;
++  window.extendRadio=async function(){const r=await _er.apply(this,arguments);if(LK.on)queue.forEach(t=>LK.known.add(t.id));return r};
++  const _sq2=window.setQueue;                                             // your own lists (Liked, My Playlist...) are never locked
++  window.setQueue=function(items){if(!seeding&&LK.on)clearLock(true);return _sq2.apply(this,arguments)};
++  lockEl=document.createElement('div');lockEl.style.cssText='margin-top:12px;font-size:13px;opacity:.8';
++  lockEl.innerHTML='<span></span> <button type="button" style="margin-left:8px">Unlock</button>';
++  lockEl.lastChild.onclick=()=>clearLock();$('shSet').appendChild(lockEl);lockUI();
++}
++
++{const bd=document.createElement('small');bd.style.cssText='display:block;margin-top:14px;opacity:.55';bd.textContent='Build 11: Artist Lock, Classic Era, 10-song slots, Locked Crossfade + Pads';$('shSet').appendChild(bd)}
+ 
+ ['gesturestart','gesturechange','gestureend'].forEach(t=>document.addEventListener(t,e=>e.preventDefault(),{passive:false}));
+ document.addEventListener('touchmove',e=>{if(e.touches.length>1)e.preventDefault()},{passive:false});
