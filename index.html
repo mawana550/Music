@@ -17,7 +17,6 @@
 <link rel="stylesheet" href="phone.css">
 <link rel="stylesheet" href="manual.css">
 <title>Auto DJ</title>
-<link rel="stylesheet" href="radiomode.css">
 </head>
 <body data-lights="2">
 <div id="amb"><i class="b b1"></i><i class="b b2"></i><i class="b b3"></i><i class="beam l"></i><i class="beam r"></i></div>
@@ -64,6 +63,7 @@
         <button class="ib" id="bPads" title="Sound effects"></button>
         <button class="ib" id="bSet" title="Settings"></button>
         <button class="ib" id="bHome" title="Start menu"></button>
+        <button class="ib" id="bOff" title="Offline mode: play your own songs from this device">Offline</button>
         <button class="ib on" id="bDJ">DJ on</button>
         <button class="ib" id="bMan" title="Manual DJ Mode">Manual</button>
       </div>
@@ -88,7 +88,7 @@
   <small>A playlist link plays that exact playlist in order. A song link starts a radio from that song.</small>
   <div class="row"><button id="liked"></button><button id="myList">My Playlist</button></div>
   <div class="row" id="s2" style="display:none"><button class="pri" id="signin2">Sign in with Google</button></div>
-  <details id="setup" open><summary>YouTube API key</summary><div class="row"><input type="text" id="key" placeholder="YouTube API key (several: separate with commas)"></div></details>
+  <details id="setup" open><summary>YouTube API key</summary><div class="row"><input type="text" id="key" placeholder="YouTube API key"></div></details>
   <details id="setup2"><summary>Sign in for liked videos</summary><div class="row"><input type="text" id="gid" placeholder="Google OAuth Client ID"><button id="signin">Sign in</button></div><small id="auth">Not signed in.</small></details>
 </div>
 
@@ -107,6 +107,7 @@
 
 <div class="glass sheet" id="shSet"><button class="x"></button>
   <div class="row"><button id="djs" class="pri">DJ on</button><small style="margin:0">Turn off for a plain music player with a simple crossfade.</small></div>
+  <div class="row"><button id="offs">Offline mode: play your own songs</button><button id="mans">Manual DJ</button></div>
   
   <h3>Equalizer (Offline Mode Only)</h3>
   <small style="opacity:0.7;display:block;margin-bottom:10px;">Note: YouTube blocks external Equalizers. These settings apply when you play your own files in Offline Mode.</small>
@@ -155,8 +156,6 @@
 <script src="vibe.js"></script>
 <script src="brain.js"></script>
 <script src="radio.js"></script>
-<script src="radiomode.js"></script>
-<script src="transitions.js"></script>
 <script src="manual.js"></script>
 <script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));</script>
 <script src="https://www.youtube.com/iframe_api"></script>
