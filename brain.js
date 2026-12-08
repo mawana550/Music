@@ -211,7 +211,6 @@ async function fillCatalog(){
     if(l.length){try{render()}catch(e){}}
   }catch(e){}finally{mine.filling=false}
 }
-window.djEra={ensure:ensureEra,of:eraOf,why:classicWhy,SLOTS,year:t=>{const p=PUB[t.id];return p&&p.y!=null?p.y:null},cut:oldCut};                  /* used by radio.js when it builds the list */
 window.djLock={
   set(name){const t=queue[idx];if(!t)return false;return beginLock(name||(window.normSeed?normSeed(t).art:names(t).art),t,true,false)},
   clear(){clearLock()},
@@ -505,51 +504,13 @@ setInterval(()=>{
   window.closeStudio=()=>{wrap.style.display='none';fr.src='about:blank'};  
   addEventListener('message',e=>{if(e.origin===location.origin&&e.data==='autodj-close')closeStudio()});
   document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a[href="studio.html"]');if(a){e.preventDefault();openStudio()}},true);
-}
-
-// --- what did you type? "Artist song" = artist session, "Song artist" (or just a song) = radio from that song ---
-const SM=new Map();                                                         // same search twice within 2 minutes costs no quota
-{
-  const _s=window.search;
-  window.search=function(q,n,o){
-    const k=[q,n,o,typeof srcMode!=='undefined'?srcMode:''].join('|'),h=SM.get(k);
-    if(h&&Date.now()-h.t<120000)return Promise.resolve(h.v.slice());
-    return _s.apply(this,arguments).then(v=>{SM.set(k,{t:Date.now(),v:v.slice()});if(SM.size>40)SM.delete(SM.keys().next().value);return v});
-  };
-}
-const normQ=x=>String(x||'').toLowerCase().replace(/&/g,' and ').replace(/[^a-z0-9\u00c0-\uffff ]+/g,' ').replace(/\s+/g,' ').trim();
-async function interpretQuery(text){
-  const qn=normQ(text);if(!qn)return null;
-  const res=await search(text+' songs',15);                                 // the very same search playQs makes, so it is not paid twice
-  if(!res.length)return null;
-  const cand=new Map(),disp={};
-  for(const t of res){                                                      // who are the artists of the top results?
-    let a='';try{a=window.normSeed?normSeed(t).art:names(t).art}catch(e){}
-    const an=normQ(a);if(an.length<3)continue;
-    cand.set(an,(cand.get(an)||0)+1);disp[an]=disp[an]||a;
-  }
-  let best=null;
-  for(const[an,c]of cand){                                                  // which of them did you write, and where?
-    const p=(' '+qn+' ').indexOf(' '+an+' ');if(p<0)continue;
-    if(!best||an.length>best.an.length||(an.length===best.an.length&&c>best.c))best={an,c,p};
-  }
-  const artOf=t=>{try{return normQ(window.normSeed?normSeed(t).art:names(t).art)}catch(e){return''}};
-  const words=(best?qn.replace(best.an,' '):qn).split(' ').filter(w=>w.length>1||/\d/.test(w));
-  if(best&&best.p===0){                                                     // artist name first: "Burna Boy", "Burna Boy Last Last"
-    const own=res.filter(t=>artOf(t)===best.an);                           // the song that starts the radio: the one you typed, else one of the artist's songs
-    let seed=own[Math.floor(Math.random()*own.length)]||null,bs=0;
-    if(words.length)own.forEach((t,i)=>{const tn=' '+normQ(t.title)+' ',sc=words.filter(w=>tn.includes(' '+w+' ')).length-i*.01;if(sc>bs){bs=sc;seed=t}});
-    return{mode:'artist',artist:disp[best.an],seed};
-  }
-  // song first ("Last Last Burna Boy") or only a song title: find the song they meant
-  let seed=null,bs=-1;
-  res.slice(0,10).forEach((t,i)=>{
-    const tn=' '+normQ(t.title)+' ';let sc=words.filter(w=>tn.includes(' '+w+' ')).length;
-    if(best&&artOf(t)===best.an)sc+=1;
-    sc-=i*.01;if(sc>bs){bs=sc;seed=t}
-  });
-  const gw=[...new Set([...GEN,...Object.values(FAM).flat()].filter(x=>wordIn(x,qn)))];   // genre words you typed, e.g. "gospel"
-  return{mode:'song',seed,artist:best?disp[best.an]:'',genreWords:gw};
+  /* Offline button: always in the dock and in Settings (it used to exist only on the start menu, which never got it) */
+  $('bOff').onclick=()=>openStudio();
+  $('offs').onclick=()=>openStudio();
+  $('mans').onclick=()=>{document.querySelectorAll('.sheet.open').forEach(s=>s.classList.remove('open'));$('bMan').click()};
+  /* app.js bound the Home button and drew the first start menu BEFORE this file wrapped showHome, so redo both with the wrapped version */
+  $('bHome').onclick=()=>window.showHome();
+  if($('home').classList.contains('open'))window.showHome();
 }
 
 // --- session starts: where the lock is set, kept or cleared ---
@@ -562,26 +523,6 @@ async function interpretQuery(text){
       const arts=l.filter(q=>!gen.includes(q)).map(q=>String(q).replace(/\s+songs?$/i,'').trim()).filter(Boolean);
       if(arts.length===1&&!gen.length)art=arts[0];                        // exactly one artist and no genre chip = artist session
     }catch(e){}
-    if(art){                                                              // one typed entry: artist-first or song-first?
-      let d=null;try{busy('Finding songs…');d=await interpretQuery(art)}catch(e){}
-      if(d&&d.mode==='song'&&d.seed){
-        try{                                                              // keep the genre you typed (e.g. gospel) on the seed so the radio stays in it
-          const m=await meta1(d.seed);if(!meta[d.seed.id])meta[d.seed.id]=m;
-          if(d.genreWords.length)m.tags=[...new Set([...(m.tags||[]),...d.genreWords])];
-        }catch(e){}
-        $('home').classList.remove('open');
-        try{await window.startRadio(d.seed,-1,{lock:false})}catch(e){alert(e.message)}   // similar songs + some of the artist's songs + similar artists, no artist lock
-        return;
-      }
-      if(d&&d.mode==='artist'&&d.artist){
-        art=d.artist;                                                     // lock on the artist's name, not on "artist + song title"
-        if(d.seed&&$('endless').checked){                                 // Endless on: let the radio builder make the whole list (classic, 6/2/1/1 slots)
-          $('home').classList.remove('open');
-          try{await window.startRadio(d.seed,-1)}catch(e){}
-          if(queue!==q0)return;                                           // built; if it found nothing we fall back to the plain artist list below
-        }
-      }
-    }
     seeding=true;
     try{await _pq.apply(this,arguments)}finally{seeding=false}
     if(queue===q0)return;                                                 // search failed or found nothing: keep whatever was locked
@@ -590,8 +531,8 @@ async function interpretQuery(text){
   };
   const _sr=window.startRadio;                                            // "radio from this song", links, home recommendations
   window.startRadio=async function(seed,i,opt){
-    const q0=queue;seeding=true;window.djRadioMode={lock:!(opt&&opt.lock===false)};
-    try{await _sr.apply(this,arguments)}finally{seeding=false;window.djRadioMode=null}
+    const q0=queue;seeding=true;
+    try{await _sr.apply(this,arguments)}finally{seeding=false}
     if(queue===q0||!queue[0])return;
     if(opt&&opt.lock===false)return clearLock(true);                      // startRadio(song,-1,{lock:false}) = general radio
     let nm='';try{nm=(window.normSeed?normSeed(seed).art:names(seed).art)||names(seed).art}catch(e){}
