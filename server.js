@@ -3,6 +3,8 @@ const cors = require('cors');
 const puppeteer = require('puppeteer');
 const path = require('path');
 const ytm = require('./ytm');
+// ytdl-core itself is abandoned and breaks often; @distube/ytdl-core is the maintained fork (falls back to the old one if that is what is installed)
+const ytdl = (() => { try { return require('@distube/ytdl-core'); } catch (e) { return require('ytdl-core'); } })();
 
 const app = express();
 app.use(cors());
@@ -38,6 +40,50 @@ app.get('/radio', async (req, res) => {
   } catch (e) {
     console.error('Radio error:', e.message);
     res.status(502).json({ error: e.message });
+  }
+});
+
+
+// ---- Audio stream for lock-screen playback: GET /stream/VIDEOID  (plays in a normal <audio> tag, supports Range requests) ----
+const fmtCache = new Map();
+async function audioFormat(id) {
+  const hit = fmtCache.get(id);
+  if (hit && Date.now() - hit.t < 20 * 60 * 1000) return hit.f;
+  const info = await ytdl.getInfo(id);
+  const audio = info.formats.filter(f => f.hasAudio && !f.hasVideo);
+  const m4a = audio.filter(f => f.container === 'mp4' || /mp4a/.test(f.codecs || ''));     // iPhones cannot play webm/opus, so AAC (m4a) first
+  const f = ytdl.chooseFormat(m4a.length ? m4a : audio, { quality: 'highestaudio' });
+  fmtCache.set(id, { f, t: Date.now() });
+  if (fmtCache.size > 200) fmtCache.delete(fmtCache.keys().next().value);
+  return f;
+}
+app.get('/stream/:id', async (req, res) => {
+  const id = req.params.id;
+  if (!ytdl.validateID(id)) return res.status(400).send('bad video id');
+  try {
+    const f = await audioFormat(id);
+    const total = +f.contentLength || 0;
+    const headers = { 'Content-Type': (f.mimeType || 'audio/mp4').split(';')[0], 'Accept-Ranges': total ? 'bytes' : 'none', 'Cache-Control': 'no-store' };
+    let start = 0, end = total - 1, status = 200;
+    const m = total && req.headers.range ? /bytes=(\d*)-(\d*)/.exec(req.headers.range) : null;
+    if (m) {
+      start = m[1] ? +m[1] : 0;
+      end = m[2] ? Math.min(+m[2], total - 1) : total - 1;
+      if (start > end || start >= total) return res.status(416).set('Content-Range', 'bytes */' + total).end();
+      status = 206;
+      headers['Content-Range'] = `bytes ${start}-${end}/${total}`;
+    }
+    if (total) headers['Content-Length'] = end - start + 1;
+    res.writeHead(status, headers);
+    const opts = { format: f, dlChunkSize: 0 };
+    if (status === 206) opts.range = { start, end };
+    const s = ytdl(id, opts);
+    s.on('error', e => { console.error('Stream error:', e.message); res.destroy(); });
+    req.on('close', () => s.destroy());
+    s.pipe(res);
+  } catch (e) {
+    console.error('Stream failed:', e.message);
+    if (!res.headersSent) res.status(502).send('stream failed'); else res.destroy();
   }
 });
 
