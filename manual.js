@@ -135,6 +135,21 @@ const xfSl=mkSlider($('mXf'),{min:0,max:1,val:.5,fmt:v=>'',aria:v=>Math.round(v*
 
 /* ---------------------------------------------------------------- YouTube players */
 let waitYT=0;
+/* data saver: YouTube picks the picture quality from the size of its frame, so on low data the frame is a small 480x270 and scaled up to fill the disc */
+function lowQ(d){
+  try{
+    const f=d.p&&d.p.getIframe&&d.p.getIframe();if(!f)return;
+    const low=typeof lowData==='function'&&lowData(),s=f.style;
+    if(!low){['width','height','left','top','transform','transform-origin'].forEach(k=>s.removeProperty(k));return}
+    const b=f.parentElement.getBoundingClientRect(),sq=$('manualDJ').classList.contains('sq');
+    const k=sq?Math.max(b.width/480,b.height/270):b.height/270;
+    s.setProperty('width','480px','important');s.setProperty('height','270px','important');
+    s.setProperty('left','50%','important');s.setProperty('top','50%','important');s.setProperty('transform-origin','50% 50%','important');
+    s.setProperty('transform','translate(-50%,-50%) scale('+(k||1)+')','important');
+    d.p.setPlaybackQuality('medium');
+  }catch(e){}
+}
+addEventListener('resize',()=>D.forEach(lowQ));
 function ensurePlayers(){
   if(D[0].p||D[1].p)return;
   if(!(window.YT&&YT.Player)){
@@ -148,6 +163,7 @@ function ensurePlayers(){
         onReady:()=>{d.ready=true;applyVol();if(d.pend){const t=d.pend;d.pend=null;loadTrack(d.i,t)}},
         onStateChange:e=>{
           d.state=e.data;
+          if(e.data===1||e.data===3||e.data===5)lowQ(d);
           if(e.data===1){d.shown=true;applyRate(d)}
           if(e.data===0)d.shown=false;
           ui(d);
