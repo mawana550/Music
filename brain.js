@@ -211,7 +211,7 @@ async function fillCatalog(){
     if(l.length){try{render()}catch(e){}}
   }catch(e){}finally{mine.filling=false}
 }
-window.djEra={ensure:ensureEra,of:eraOf,why:classicWhy,SLOTS};                  /* used by radio.js when it builds the list */
+window.djEra={ensure:ensureEra,of:eraOf,why:classicWhy,SLOTS,year:t=>{const p=PUB[t.id];return p&&p.y!=null?p.y:null},cut:oldCut};                  /* used by radio.js when it builds the list */
 window.djLock={
   set(name){const t=queue[idx];if(!t)return false;return beginLock(name||(window.normSeed?normSeed(t).art:names(t).art),t,true,false)},
   clear(){clearLock()},
