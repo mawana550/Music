@@ -271,6 +271,7 @@ async function radioPoolV2(seed,m,ext){
   if(LKc&&LKc.on)st.pos+=out.length;
   return strip(out);
 }
+window.radioKit={hardOK:(t,sn)=>hardOK(t,CFG(),sn),fullDetails,cfg:CFG};
 window.radioPool=radioPoolV2;
 window.radioPoolOld=OLD;
 })();
