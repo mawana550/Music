@@ -1,8 +1,8 @@
 /* Auto DJ service worker: lets the app open instantly and work offline for its own files.
    Pages, scripts and styles are fetched fresh when online (so your updates always show) and fall back to the saved copy offline.
    YouTube, Google sign-in and fonts are never touched. Change V when you want every phone to drop its old copy. */
-const V='autodj-v12';
-const SHELL=['./','index.html','studio.html','style.css','vibe.css','phone.css','manual.css','app.js','vibe.js','brain.js','manual.js','radio.js','manifest.json','icon-180.png','icon-512.png',
+const V='autodj-v13';
+const SHELL=['./','index.html','studio.html','style.css','vibe.css','phone.css','manual.css','app.js','vibe.js','brain.js','manual.js','radio.js','radiomode.js','radiomode.css','manifest.json','icon-180.png','icon-512.png',
   'wahala.mp3','okayyy.mp3','fire-baby.mp3','are-you-serious.mp3',
   'sfx/wahala.mp3','sfx/okayyy.mp3','sfx/fire-baby.mp3','sfx/are-you-serious.mp3'];
 
