@@ -106,7 +106,7 @@ window.onYouTubeIframeAPIReady=()=>{
     }}})});
 };
 const vol=(i,v)=>{try{P[i].setVolume(Math.round(v))}catch(e){}};
-const op=(i,v)=>{$(i?'dB':'dA').style.opacity=v};
+const op=(i,v)=>{if(window.vfxOp&&window.vfxOp(i,v))return;$(i?'dB':'dA').style.opacity=v};
 const LITEQ=matchMedia('(pointer:coarse)').matches||innerWidth<=900;const thumb=id=>'https://i.ytimg.com/vi/'+id+(LITEQ?'/mqdefault.jpg':'/hqdefault.jpg');
 
 let primed=[false,false];
