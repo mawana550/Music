@@ -1,37 +1,39 @@
-const express = require('express');
-const cors = require('cors');
-const puppeteer = require('puppeteer');
-const path = require('path');
-const ytm = require('./ytm');
-// ytdl-core itself is abandoned and breaks often; @distube/ytdl-core is the maintained fork (falls back to the old one if that is what is installed)
-const ytdl = (() => { try { return require('@distube/ytdl-core'); } catch (e) { return require('ytdl-core'); } })();
+/* server.js — Auto DJ backend.
+ *
+ *   GET  /                     → index.html
+ *   GET  /health               → liveness check
+ *   GET  /radio?v=…&pages=…    → YouTube Music radio via ./ytm
+ *   GET  /info?url=…           → metadata (title, artist, thumbnail)
+ *   GET  /stream/:videoId      → audio playback with range/seek support
+ *   GET  /download/:videoId    → MP3 download (needs ffmpeg on the host)
+ *   GET  /download/:videoId?raw=1 → native webm/m4a (no ffmpeg needed)
+ *
+ * Nothing is written to disk. Audio is piped through memory.
+ */
+const express   = require('express');
+const cors      = require('cors');
+const path      = require('path');
+const { spawn } = require('child_process');
+const ytdl      = require('@distube/ytdl-core');   // v4 API
+const ytm       = require('./ytm');
 
 const app = express();
 app.use(cors());
 app.use(express.json());
 app.use(express.static(__dirname));
 
-// --- CONFIG ---
-const TARGET_SITE              = 'https://mp3juice.sc'; 
-const SEARCH_INPUT_SELECTOR    = 'input[type="text"]'; 
-const SEARCH_BUTTON_SELECTOR   = 'button[type="submit"]'; 
-const FIRST_RESULT_SELECTOR    = '.result'; 
-const DOWNLOAD_BUTTON_SELECTOR = 'a[data-format="mp3"]'; 
-const RESULT_WAIT_MS           = 20000; 
-// --------------
-
 const PORT = process.env.PORT || 3000;
-let isBusy = false;
 
-app.get('/', (req, res) => {
+/* ================================================================ static / health */
+app.get('/', (_req, res) => {
   res.sendFile(path.join(__dirname, 'index.html'));
 });
 
-app.get('/health', (req, res) => {
-  res.status(200).json({ ok: true });
+app.get('/health', (_req, res) => {
+  res.json({ ok: true });
 });
 
-// YouTube Music radio for a song: GET /radio?v=VIDEOID&pages=3  ->  { items:[{id,title,artists,ch,sec,type}] }
+/* ================================================================ /radio */
 app.get('/radio', async (req, res) => {
   const v = String(req.query.v || '');
   if (!/^[\w-]{11}$/.test(v)) return res.status(400).json({ error: 'bad video id' });
@@ -43,135 +45,193 @@ app.get('/radio', async (req, res) => {
   }
 });
 
-
-// ---- Audio stream for lock-screen playback: GET /stream/VIDEOID  (plays in a normal <audio> tag, supports Range requests) ----
-const fmtCache = new Map();
-async function audioFormat(id) {
-  const hit = fmtCache.get(id);
-  if (hit && Date.now() - hit.t < 20 * 60 * 1000) return hit.f;
-  const info = await ytdl.getInfo(id);
-  const audio = info.formats.filter(f => f.hasAudio && !f.hasVideo);
-  const m4a = audio.filter(f => f.container === 'mp4' || /mp4a/.test(f.codecs || ''));     // iPhones cannot play webm/opus, so AAC (m4a) first
-  const f = ytdl.chooseFormat(m4a.length ? m4a : audio, { quality: 'highestaudio' });
-  fmtCache.set(id, { f, t: Date.now() });
-  if (fmtCache.size > 200) fmtCache.delete(fmtCache.keys().next().value);
-  return f;
+/* ================================================================ helpers */
+function safeName(title, ext) {
+  const base = (title || 'audio')
+    .replace(/[\\/:*?"<>|\r\n\t]/g, '-')
+    .trim()
+    .slice(0, 180) || 'audio';
+  const ascii = base.replace(/[^\x20-\x7e]/g, '_');
+  const utf8  = encodeURIComponent(`${base}.${ext}`);
+  return { ascii: `${ascii}.${ext}`, utf8 };
 }
-app.get('/stream/:id', async (req, res) => {
-  const id = req.params.id;
-  if (!ytdl.validateID(id)) return res.status(400).send('bad video id');
+function setAttachment(res, title, ext, mime) {
+  const f = safeName(title, ext);
+  res.setHeader('Content-Type', mime);
+  res.setHeader(
+    'Content-Disposition',
+    `attachment; filename="${f.ascii}"; filename*=UTF-8''${f.utf8}`
+  );
+}
+function pickAudio(info) {
+  return ytdl.chooseFormat(info.formats, {
+    filter: 'audioonly',
+    quality: 'highestaudio',
+  });
+}
+
+/* ================================================================ /info */
+app.get('/info', async (req, res) => {
+  const { url } = req.query;
+  if (!url) return res.status(400).json({ success: false, msg: 'url required' });
   try {
-    const f = await audioFormat(id);
-    const total = +f.contentLength || 0;
-    const headers = { 'Content-Type': (f.mimeType || 'audio/mp4').split(';')[0], 'Accept-Ranges': total ? 'bytes' : 'none', 'Cache-Control': 'no-store' };
-    let start = 0, end = total - 1, status = 200;
-    const m = total && req.headers.range ? /bytes=(\d*)-(\d*)/.exec(req.headers.range) : null;
-    if (m) {
-      start = m[1] ? +m[1] : 0;
-      end = m[2] ? Math.min(+m[2], total - 1) : total - 1;
-      if (start > end || start >= total) return res.status(416).set('Content-Range', 'bytes */' + total).end();
-      status = 206;
-      headers['Content-Range'] = `bytes ${start}-${end}/${total}`;
-    }
-    if (total) headers['Content-Length'] = end - start + 1;
-    res.writeHead(status, headers);
-    const opts = { format: f, dlChunkSize: 0 };
-    if (status === 206) opts.range = { start, end };
-    const s = ytdl(id, opts);
-    s.on('error', e => { console.error('Stream error:', e.message); res.destroy(); });
-    req.on('close', () => s.destroy());
-    s.pipe(res);
-  } catch (e) {
-    console.error('Stream failed:', e.message);
-    if (!res.headersSent) res.status(502).send('stream failed'); else res.destroy();
+    const videoId = ytdl.getURLVideoID(url);
+    const info    = await ytdl.getInfo(videoId);
+    const d       = info.videoDetails;
+    const thumbs  = (d.thumbnail && d.thumbnail.thumbnails) || [];
+    return res.json({
+      success: true,
+      data: {
+        videoId,
+        title:  d.title,
+        author: d.author && d.author.name,
+        thumbnail: thumbs.length ? thumbs[thumbs.length - 1].url : null,
+      },
+    });
+  } catch (err) {
+    console.error('getInfo:', err.message);
+    return res.status(500).json({ success: false, msg: 'Failed to get video info' });
   }
 });
 
-app.post('/fetch', async (req, res) => {
-  const { link } = req.body;
-  if (!link || typeof link !== 'string' || !link.trim()) {
-    return res.status(400).json({ error: 'link is required' });
-  }
+/* ================================================================ /stream/:videoId */
+app.get('/stream/:videoId', async (req, res) => {
+  const { videoId } = req.params;
+  if (!ytdl.validateID(videoId))
+    return res.status(400).json({ success: false, msg: 'Invalid videoId' });
 
-  if (isBusy) {
-    return res.status(429).json({ error: 'Server is busy. Try again shortly.' });
-  }
-
-  isBusy = true;
-  let browser;
-
+  let source;
   try {
-    browser = await puppeteer.launch({
-      headless: 'new',
-      args: [
-        '--no-sandbox',
-        '--disable-setuid-sandbox',
-        '--disable-dev-shm-usage',
-        '--single-process',
-        '--disable-gpu'
-      ]
+    const info   = await ytdl.getInfo(videoId);
+    const format = pickAudio(info);
+    if (!format) return res.status(404).end();
+
+    const size  = parseInt(format.contentLength, 10);
+    const range = req.headers.range;
+
+    if (range && !isNaN(size)) {
+      const [a, b] = range.replace(/bytes=/, '').split('-');
+      const start  = parseInt(a, 10);
+      const end    = b ? parseInt(b, 10) : size - 1;
+
+      if (isNaN(start) || start >= size) {
+        res.setHeader('Content-Range', `bytes */${size}`);
+        return res.status(416).end();
+      }
+      const realEnd = Math.min(end, size - 1);
+
+      res.writeHead(206, {
+        'Content-Type':   `audio/${format.container}`,
+        'Content-Range':  `bytes ${start}-${realEnd}/${size}`,
+        'Content-Length': realEnd - start + 1,
+        'Accept-Ranges':  'bytes',
+      });
+      source = ytdl.downloadFromInfo(info, { format, range: { start, end: realEnd } });
+    } else {
+      res.writeHead(200, {
+        'Content-Type':   `audio/${format.container}`,
+        'Content-Length': isNaN(size) ? undefined : size,
+        'Accept-Ranges':  'bytes',
+      });
+      source = ytdl.downloadFromInfo(info, { format });
+    }
+
+    source.on('error', (e) => {
+      console.error('stream error:', e.message);
+      if (!res.headersSent) res.status(500).end();
+      else res.destroy();
     });
+    req.on('close', () => { try { source.destroy(); } catch (e) {} });
+    source.pipe(res);
+  } catch (err) {
+    console.error('stream:', err.message);
+    try { if (source) source.destroy(); } catch (e) {}
+    if (!res.headersSent) res.status(500).end();
+  }
+});
 
-    const page = await browser.newPage();
-    
-    // Spoof a real user so we don't get blocked
-    await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36');
-    page.setDefaultTimeout(RESULT_WAIT_MS);
+/* ================================================================ /download/:videoId  →  MP3 */
+app.get('/download/:videoId', async (req, res) => {
+  const { videoId } = req.params;
+  const wantRaw     = req.query.raw === '1';
 
-    // Block images/fonts to make it load lightning fast
-    await page.setRequestInterception(true);
-    page.on('request', (request) => {
-      const type = request.resourceType();
-      if (type === 'image' || type === 'media' || type === 'font') {
-        request.abort();
+  if (!ytdl.validateID(videoId))
+    return res.status(400).json({ error: 'Invalid video ID' });
+
+  let source;
+  try {
+    const info   = await ytdl.getInfo(videoId);
+    const format = pickAudio(info);
+    if (!format) return res.status(404).json({ error: 'No audio format found' });
+
+    const title     = info.videoDetails.title || 'audio';
+    const container = format.container || 'webm';
+    source          = ytdl.downloadFromInfo(info, { format });
+
+    /* -------- ?raw=1 → native container, no ffmpeg needed -------- */
+    if (wantRaw) {
+      setAttachment(res, title, container, `audio/${container}`);
+      const size = parseInt(format.contentLength, 10);
+      if (!isNaN(size)) res.setHeader('Content-Length', size);
+
+      source.on('error', (e) => {
+        console.error('download raw:', e.message);
+        if (!res.headersSent) res.status(500).end();
+        else res.destroy();
+      });
+      req.on('close', () => { try { source.destroy(); } catch (e) {} });
+      source.pipe(res);
+      return;
+    }
+
+    /* -------- default → real MP3 via ffmpeg -------- */
+    setAttachment(res, title, 'mp3', 'audio/mpeg');
+
+    const ff = spawn('ffmpeg', [
+      '-hide_banner', '-loglevel', 'error',
+      '-i', 'pipe:0',
+      '-vn',
+      '-acodec', 'libmp3lame',
+      '-q:a', '2',
+      '-f', 'mp3',
+      'pipe:1',
+    ]);
+
+    ff.on('error', (e) => {
+      console.error('ffmpeg error:', e.message);
+      if (!res.headersSent) {
+        res.status(500).json({
+          error:
+            'MP3 transcoder (ffmpeg) is not installed on this server. ' +
+            'Install ffmpeg, or add ?raw=1 to the URL to get the native audio file.',
+        });
       } else {
-        request.continue();
+        res.destroy();
       }
     });
 
-    // 1. Go to the target site
-    await page.goto(TARGET_SITE, { waitUntil: 'domcontentloaded' });
-
-    // 2. Type the link into the search bar
-    await page.waitForSelector(SEARCH_INPUT_SELECTOR);
-    await page.click(SEARCH_INPUT_SELECTOR, { clickCount: 3 });
-    await page.keyboard.press('Backspace');
-    await page.type(SEARCH_INPUT_SELECTOR, link.trim());
-
-    // 3. Click search
-    await page.click(SEARCH_BUTTON_SELECTOR);
-
-    // 4. Wait for the first result to appear
-    await page.waitForSelector(FIRST_RESULT_SELECTOR, { timeout: RESULT_WAIT_MS });
-
-    // 5. Find the download button inside the first result
-    const downloadBtn = await page.waitForSelector(
-      `${FIRST_RESULT_SELECTOR} ${DOWNLOAD_BUTTON_SELECTOR}`,
-      { timeout: RESULT_WAIT_MS }
-    );
-
-    // 6. EXTRACT THE DIRECT URL INSTEAD OF CLICKING IT
-    const directUrl = await page.evaluate(el => el.href, downloadBtn);
-
-    if (!directUrl || directUrl === '#' || directUrl === '') {
-      throw new Error('Could not find a valid download link.');
-    }
-
-    // 7. Send the URL back to the user
-    res.json({
-      success: true,
-      url: directUrl
+    source.on('error', (e) => {
+      console.error('source error:', e.message);
+      try { ff.kill('SIGKILL'); } catch (x) {}
+      if (!res.headersSent) res.status(500).end();
+      else res.destroy();
     });
 
+    req.on('close', () => {
+      try { source.destroy(); } catch (e) {}
+      try { ff.kill('SIGKILL'); }   catch (e) {}
+    });
+
+    source.pipe(ff.stdin);
+    ff.stdout.pipe(res);
   } catch (err) {
-    console.error('Fetch error:', err.message);
-    res.status(500).json({ error: 'Failed to find file. The site might be blocking the server.' });
-  } finally {
-    if (browser) await browser.close().catch(() => {});
-    isBusy = false;
+    console.error('download:', err.message);
+    try { if (source) source.destroy(); } catch (e) {}
+    if (!res.headersSent) res.status(500).json({ error: err.message });
   }
 });
 
+/* ================================================================ start */
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
