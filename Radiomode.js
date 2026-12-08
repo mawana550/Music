@@ -106,19 +106,18 @@ window.radioPool=async function(seed,m,ext){
   return PREV.apply(this,arguments);
 };
 
-/* ---- startRadio: the mode lives only for the radio started from the menu (Home / link radios stay Mixed) */
+/* ---- startRadio: EVERY radio start (queue rows, dock button, search bar, home screen, links) now asks which mode first.
+   The real start only runs once a mode is chosen; the returned promise resolves when the radio is built or the menu is closed. */
 const SR=window.startRadio;
+const LBL={artist:'Artist',classic:'Classic',mid:'Medium',new:'New',same:'Same era'};
+async function run(seed,i,mode){
+  window.radioMode=mode.type==='mixed'?null:mode;
+  await SR.call(window,seed,i,{lock:mode.type==='artist'});
+  if(mode.type!=='mixed')try{busy('Radio ('+(mode.type==='era'?'Era: '+LBL[mode.era]:'Artist')+'): '+names(seed).song)}catch(e){}
+}
 window.startRadio=function(seed,i,opt){
-  window.radioMode=(opt&&opt.mode)||null;
-  const o=Object.assign({},opt);if(opt&&opt.mode&&o.lock==null)o.lock=opt.mode.type==='artist';
-  return SR.call(this,seed,i,o);
-};
-const LBL={mixed:'Mixed',artist:'Artist',classic:'Classic',mid:'Medium',new:'New',same:'Same era'};
-const SRB=window.startRadio;
-window.startRadio=async function(seed,i,opt){
-  await SRB.call(this,seed,i,opt);
-  const md=window.radioMode;
-  if(md)try{busy('Radio ('+(md.type==='era'?'Era: '+LBL[md.era]:LBL[md.type])+'): '+names(seed).song)}catch(e){}
+  if(opt&&opt.mode)return run(seed,i,opt.mode);
+  return askMode(seed,i);
 };
 
 /* ---- the menu */
@@ -135,18 +134,23 @@ box.innerHTML=`<button class="rx" aria-label="Close">×</button><h4>Start radio<
 </div>`;
 const shade=document.createElement('div');shade.id='rshade';
 document.body.append(shade,box);
-let target=null,tIdx=-1;
-const close=()=>{box.classList.remove('open','era');shade.classList.remove('open')};
+let cur=null;                                                   /* {seed,i,done} for the menu that is open */
+const close=()=>{box.classList.remove('open','era');shade.classList.remove('open');if(cur){const c=cur;cur=null;c.done()}};
 shade.onclick=close;box.querySelector('.rx').onclick=close;
-function openMenu(i){
-  const t=queue[i];if(!t)return;target=t;tIdx=i;
-  let nm=t.title;try{nm=names(t).song+' · '+names(t).art}catch(e){}
-  box.querySelector('.rsub').textContent=nm;
-  box.classList.remove('era');box.classList.add('open');shade.classList.add('open');
+function askMode(seed,i){
+  if(!seed)return Promise.resolve();
+  if(cur){const c=cur;cur=null;c.done()}
+  return new Promise(res=>{
+    cur={seed,i,done:res};
+    let nm=seed.title;try{nm=names(seed).song+' · '+names(seed).art}catch(e){}
+    box.querySelector('.rsub').textContent=nm;
+    box.classList.remove('era');box.classList.add('open');shade.classList.add('open');
+  });
 }
-function go(mode){
-  const t=target,i=tIdx;close();if(!t)return;
-  window.startRadio(t,i,{mode}).catch(e=>alert(e.message));
+async function go(mode){
+  const c=cur;cur=null;box.classList.remove('open','era');shade.classList.remove('open');
+  if(!c)return;
+  try{await run(c.seed,c.i,mode)}catch(e){alert(e.message)}finally{c.done()}
 }
 box.addEventListener('click',e=>{
   const o=e.target.closest('.ropt'),p=e.target.closest('.eras button');
@@ -156,7 +160,7 @@ box.addEventListener('click',e=>{
   go({type:o.dataset.t});
 });
 
-/* every Radio button (the dock button and the one on each queue row) opens the menu */
-window.radioFrom=async function(i){openMenu(i)};
-$('radio').onclick=()=>queue.length&&openMenu(idx);
+/* the dock button and the button on each queue row call these; both end up in the same menu */
+window.radioFrom=async function(i){const t=queue[i];if(t)await askMode(t,i)};
+$('radio').onclick=()=>queue.length&&window.radioFrom(idx);
 })();
