@@ -2,7 +2,6 @@
 body.catplay #bVid,body.catplay #bFS,body.catplay .boxctl,body.catplay #bPlus,body.catplay #bFull,body.catplay #mark,
 body.catplay #bDJ,body.catplay #mans,body.catplay #djs,body.catplay #mixmk{display:none!important}
 
-/* the bottom bar hides any button it does not know about (vibe.css): the Download button is allowed only when the song is in the catalog */
-#tools>#bDl:not(.show){display:none!important}
-#tools>#bDl.show{display:grid!important}
+/* the round Download button on the player: only visible while the current song is in the catalog */
+#box .dl-btn:not(.show){display:none!important}
 .acts .dlbtn svg{width:16px;height:16px}
