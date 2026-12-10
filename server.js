@@ -5,7 +5,7 @@
  *   GET  /radio?v=…&pages=…    → YouTube Music radio via ./ytm
  *   GET  /info?url=…           → metadata (title, artist, thumbnail)
  *   GET  /stream/:videoId      → audio playback with range/seek support
- *   GET  /download/:videoId    → MP3 download (needs ffmpeg on the host)
+ *   GET  /download/:videoId    → YouTube download (no longer used by the app; downloads now come from the catalog)
  *   GET  /download/:videoId?raw=1 → native webm/m4a (no ffmpeg needed)
  *
  * Nothing is written to disk. Audio is piped through memory.
@@ -22,7 +22,7 @@ app.use(cors());
 app.use(express.json());
 app.use(express.static(__dirname));
 
-require('./musicdl')(app);               // MP3 source helper: /music/download (saves a catalog MP3 as a file)
+require('./musicdl')(app);               // /music/download (saves a catalog song as a file)
 
 const PORT = process.env.PORT || 3000;
 
