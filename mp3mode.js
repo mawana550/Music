@@ -1,9 +1,9 @@
 /* mp3mode.js: choose where the music comes from.
  *
  *   YouTube Music  the original Auto DJ: YouTube players, mixing and crossfades. YouTube can show ads, and it pauses when the phone locks.
- *   MP3            plays real MP3 files from howwe.ug through one normal <audio> tag. No ads, and the lock screen player works,
+ *   MP3            plays real MP3 files from your music catalog (catalog.json) through one normal <audio> tag. No ads, and the lock screen player works,
  *                  because phones treat an <audio> tag as proper music playback. Songs are still found with the YouTube search,
- *                  then matched to the same song on howwe.ug by your server (/howwe/match). If a song is not on howwe.ug the
+ *                  then matched to the same song in the catalog (title and artist). If a song is not in the catalog the
  *                  server can play its YouTube audio instead (/stream/ID), which is also ad free.
  *
  * Load AFTER app.js, brain.js and download.js. The choice is remembered. The Source button in the bottom bar changes it at any time.
@@ -58,29 +58,52 @@ function unlock() {
 ['touchend', 'pointerdown', 'click', 'keydown'].forEach(t => addEventListener(t, unlock, { passive: true, capture: true }));
 
 /* ---------------------------------------------------------------- finding the MP3 for a song */
-const matches = new Map();                                      /* track id -> {id,title} or false (not on howwe.ug) */
+const matches = new Map();                                      /* track id -> {url,title,artist} or false (not in the catalog) */
 const enc = encodeURIComponent;
 function clean(s) { return String(s || '').replace(/\s*[\(\[].*?[\)\]]/g, '').replace(/\s*(?:ft\.?|feat\.?|featuring)\s.*$/i, '').trim(); }
 
+/* the catalog: loaded once from catalog.json (artists -> songs with their MP3 address) */
+const NOISE = new Set(['official', 'video', 'audio', 'lyrics', 'lyric', 'hd', 'new', 'music', 'ugandan', 'ft', 'feat', 'featuring', 'x', 'with', 'and', 'the', 'by', 'of', 'a', 'mp3', 'full', 'song', 'out', 'now']);
+const toks = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(w => w && !NOISE.has(w));
+let catalog = null, catalogLoading = null;
+function loadCatalog() {
+  if (catalog) return Promise.resolve(catalog);
+  return catalogLoading || (catalogLoading = fetch('catalog.json').then(r => { if (!r.ok) throw 0; return r.json(); }).then(d => {
+    catalog = [];
+    d.forEach(a => { const at = toks(a.n); a.t.forEach(x => catalog.push({ title: x[0], url: x[1], artist: a.n, at, tt: toks(x[0]).filter(w => !at.includes(w)) })); });
+    return catalog;
+  }).catch(() => { catalogLoading = null; return null; }));
+}
+/* best catalog song for a title and artist, or null. Both words must line up: the artist, and most of the title. */
+function findInCatalog(song, art, ytTitle) {
+  const qa = toks(art), full = new Set(toks(song + ' ' + art + ' ' + (ytTitle || '')));
+  const qs = toks(song).filter(w => !qa.includes(w));
+  if (!qs.length) return null;
+  let best = null, bs = 0;
+  for (const c of catalog) {
+    const artistOk = c.at.length && c.at.every(w => full.has(w));            /* the catalog artist's name appears in the YouTube title / channel */
+    if (!artistOk) continue;
+    const inter = qs.filter(w => c.tt.includes(w)).length;
+    const extra = c.tt.filter(w => !full.has(w)).length;                      /* words in the catalog title that the YouTube song does not have */
+    const score = inter / (qs.length + extra);
+    if (score > bs) { bs = score; best = c; }
+  }
+  return bs >= 0.6 ? best : null;
+}
+
 async function lookup(t) {
   if (matches.has(t.id)) return matches.get(t.id);
-  let m;
-  try {
-    const n = names(t);
-    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
-    const timer = ctl && setTimeout(() => ctl.abort(), 20000);   /* the free server can take a while to wake up */
-    const r = await fetch(`${SERVER}/howwe/match?title=${enc(clean(n.song || t.title))}&artist=${enc(clean(n.art || t.ch || ''))}`, ctl ? { signal: ctl.signal } : {});
-    clearTimeout(timer);
-    if (r.ok) { const j = await r.json(); m = j && j.ok ? { id: j.id, title: j.title } : false; }
-    else return false;                                          /* the server answered but howwe.ug could not be searched: treat as "not found" this time, but don't remember it */
-  } catch (e) {}
-  if (m === undefined) return undefined;                        /* server unreachable: do not remember anything */
+  const c = await loadCatalog();
+  if (!c) return undefined;                                     /* the catalog could not be loaded: do not remember anything */
+  const n = names(t);
+  const hit = findInCatalog(clean(n.song || t.title), clean(n.art || t.ch || ''), t.title);
+  const m = hit ? { url: hit.url, title: hit.title, artist: hit.artist } : false;
   matches.set(t.id, m);
   return m;
 }
 /* what to play for a track once its match is known */
 function plan(t, m) {
-  if (m) return { kind: 'howwe', url: `${SERVER}/howwe/stream/${m.id}` };
+  if (m) return { kind: 'catalog', url: m.url };
   if (fallbackOn()) return { kind: 'yt', url: `${SERVER}/stream/${t.id}` };
   return null;
 }
@@ -122,14 +145,14 @@ function load(i, at) {
   const go = m => {
     if (my !== tok || !isMp3()) return;
     const p = m === undefined ? null : plan(t, m);
-    if (m === undefined) { try { A.pause(); } catch (e) {} say('Could not reach your music server. Check that it is running.', [], 5000); return fail(my); }
-    if (!p) { try { A.pause(); } catch (e) {} say('Skipped: not on howwe.ug', [], 2500); return fail(my); }
+    if (m === undefined) { try { A.pause(); } catch (e) {} say('Could not load the music catalog. Check your connection.', [], 5000); return fail(my); }
+    if (!p) { try { A.pause(); } catch (e) {} say('Skipped: not in the music catalog', [], 2500); return fail(my); }
     A.dataset.kind = p.kind;
     A.src = p.url;
     if (at > 1) A.addEventListener('loadedmetadata', () => { try { A.currentTime = at; } catch (e) {} }, { once: true });
     const pr = A.play();
     if (pr && pr.catch) pr.catch(err => { if (err && err.name === 'NotAllowedError') { paused = true; syncIcons(); say('Tap play to start.', [], 3000); } });
-    if (p.kind === 'yt' && !at) say('Not on howwe.ug. Playing the YouTube audio instead.', [], 2800);
+    if (p.kind === 'yt' && !at) say('Not in the music catalog. Playing the YouTube audio instead.', [], 2800);
     warm();
     if (radioOn && queue.length - idx <= 4 && !extending) { try { extendRadio(); } catch (e) {} }
   };
@@ -178,9 +201,9 @@ A.addEventListener('ended', () => { if (isMp3() && A.dataset.kind) next(); });
 A.addEventListener('error', () => {
   if (!isMp3() || !A.dataset.kind) return;
   const t = queue[idx], kind = A.dataset.kind, at = A.currentTime || 0;
-  if (kind === 'howwe' && t && fallbackOn()) {                  /* howwe.ug did not deliver: the same song from YouTube audio */
+  if (kind === 'catalog' && t && fallbackOn()) {                /* the catalog file did not play: the same song from YouTube audio */
     matches.set(t.id, false);
-    say('howwe.ug did not respond for this song. Trying YouTube audio.', [], 3000);
+    say('The catalog file did not play. Trying YouTube audio.', [], 3000);
     return load(idx, at);
   }
   say('This song could not be played. Skipping.', [], 2500);
@@ -259,20 +282,28 @@ addEventListener('keydown', e => {
   else if (e.key === 'ArrowLeft') A.currentTime = Math.max(0, A.currentTime - 10);
 });
 
-/* downloads: in MP3 mode use howwe.ug's own MP3 file (before the old buttons see the click) */
+/* downloads: in MP3 mode save the catalog's own MP3 file (before the old buttons see the click) */
+function saveBlob(blob, name) {
+  const href = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = href; a.download = name + '.mp3'; a.style.display = 'none'; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 60000);
+}
+async function saveCatalogFile(m, name) {
+  try { const r = await fetch(m.url); if (!r.ok) throw 0; return saveBlob(await r.blob(), name); } catch (e) {}                     /* straight from the music host */
+  try { const r = await fetch(`${SERVER}/music/download?url=${enc(m.url)}&name=${enc(name)}`); if (!r.ok) throw 0; return saveBlob(await r.blob(), name); } catch (e) {}   /* through your server */
+  window.open(m.url, '_blank', 'noopener');                                                                                       /* last resort */
+}
 function download(t) {
   if (!t) return say('Nothing to download', [], 2000);
   say('Looking for the MP3…', [], 2500);
   lookup(t).then(m => {
     if (m) {
-      const n = names(t), a = document.createElement('a');
-      a.href = `${SERVER}/howwe/download/${m.id}?name=${enc((n.art ? n.art + ' - ' : '') + (n.song || t.title))}`;
-      a.setAttribute('download', ''); a.rel = 'noopener'; a.style.display = 'none';
-      document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 1500);
-      say('Downloading the MP3 from howwe.ug', [], 3500);
+      const n = names(t);
+      saveCatalogFile(m, ((n.art ? n.art + ' - ' : '') + (n.song || t.title)).replace(/[\\/:*?"<>|]+/g, ' ').trim());
+      say('Downloading the MP3 from the music catalog', [], 3500);
     } else if (m === false) {
-      say('This song is not on howwe.ug.', window.downloadTrack ? [['Get it from YouTube', () => window.downloadTrack(t)]] : [], 7000);
-    } else say('Could not reach your music server.', [], 4000);
+      say('This song is not in the music catalog.', window.downloadTrack ? [['Get it from YouTube', () => window.downloadTrack(t)]] : [], 7000);
+    } else say('Could not load the music catalog.', [], 4000);
   });
 }
 addEventListener('click', e => {
@@ -311,9 +342,9 @@ pick.hidden = true;
 pick.innerHTML =
   '<div class="sp-card glass" role="dialog" aria-modal="true" aria-labelledby="spT">' +
     '<h2 id="spT">Where should the music come from?</h2>' +
-    '<button class="sp-opt" data-m="mp3"><b>MP3 · howwe.ug</b><span>Real MP3 files. No ads. The lock screen player and its buttons work. Songs play one after another, without DJ mixing.</span></button>' +
+    '<button class="sp-opt" data-m="mp3"><b>MP3 · Music catalog</b><span>Real MP3 files. No ads. The lock screen player and its buttons work. Songs play one after another, without DJ mixing.</span></button>' +
     '<button class="sp-opt" data-m="yt"><b>YouTube Music</b><span>Video, Auto DJ mixing and crossfades. YouTube may show ads and can pause when the phone locks.</span></button>' +
-    '<label><input type="checkbox" id="spFb"> If a song is not on howwe.ug, play its YouTube audio instead</label>' +
+    '<label><input type="checkbox" id="spFb"> If a song is not in the catalog, play its YouTube audio instead</label>' +
     '<label><input type="checkbox" id="spAsk"> Ask me every time I open the app</label>' +
     '<small>You can change this any time with the Source button at the bottom.</small>' +
   '</div>';
@@ -334,7 +365,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && !pick.hidden && mod
 
 const src = document.createElement('button');
 src.className = 'ib'; src.id = 'bSrc';
-src.title = 'Music source: MP3 (howwe.ug) or YouTube Music';
+src.title = 'Music source: MP3 (music catalog) or YouTube Music';
 src.onclick = openPick;
 { const tools = $('tools'), dj = $('bDJ'); if (tools) tools.insertBefore(src, dj || null); }
 function paintButton() { src.textContent = isMp3() ? 'MP3' : 'YT'; src.classList.toggle('on', isMp3()); }
