@@ -22,7 +22,7 @@ app.use(cors());
 app.use(express.json());
 app.use(express.static(__dirname));
 
-require('./howwe')(app);                 // MP3 source: /howwe/match, /howwe/stream/:id, /howwe/download/:id, /howwe/debug
+require('./musicdl')(app);               // MP3 source helper: /music/download (saves a catalog MP3 as a file)
 
 const PORT = process.env.PORT || 3000;
 
