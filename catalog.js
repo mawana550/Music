@@ -26,11 +26,12 @@ const SERVER = (() => {
 
 /* ---------------------------------------------------------------- the one audio tag */
 /* One element for the whole session, never recreated: phones keep background playback alive when the SAME element moves to the next song. */
-const A = document.createElement('audio');
-A.preload = 'auto';
-A.setAttribute('playsinline', '');
-A.style.display = 'none';
-document.body.appendChild(A);
+const mkEl = () => { const e = document.createElement('audio'); e.preload = 'auto'; e.setAttribute('playsinline', ''); e.style.display = 'none'; document.body.appendChild(e); return e; };
+const EL = [mkEl(), mkEl()];                                    /* two tags, so one song can fade out while the next fades in */
+let A = EL[0];                                                  /* the one that holds the current song */
+const other = () => EL[A === EL[0] ? 1 : 0];
+/* phones such as iPhones ignore volume changes from web pages: there the songs follow each other without overlapping */
+const VOL_OK = (() => { try { const p = new Audio(); p.volume = 0.5; return p.volume === 0.5; } catch (e) { return false; } })();
 
 const SILENT = (() => {
   const n = 800, b = new ArrayBuffer(44 + n * 2), v = new DataView(b), w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
@@ -45,8 +46,10 @@ let unlocked = false;
 function unlock() {
   if (unlocked) return;
   unlocked = true;
-  if (A.dataset.kind) return;                                   /* already playing a real song */
-  try { A.src = SILENT; const p = A.play(); if (p && p.then) p.then(() => { if (!A.dataset.kind) { A.pause(); A.removeAttribute('src'); } }).catch(() => { unlocked = false; }); } catch (e) { unlocked = false; }
+  EL.forEach(e => {
+    if (e.dataset.kind) return;                                 /* already playing a real song */
+    try { e.src = SILENT; const p = e.play(); if (p && p.then) p.then(() => { if (!e.dataset.kind) { e.pause(); e.removeAttribute('src'); } }).catch(() => { unlocked = false; }); } catch (err) { unlocked = false; }
+  });
 }
 ['touchend', 'pointerdown', 'click', 'keydown'].forEach(t => addEventListener(t, unlock, { passive: true, capture: true }));
 
@@ -133,8 +136,9 @@ let on = false, tok = 0, dragging = false, told = false;
 
 function say2(msg, ms) { try { say(msg, [], ms || 3000); } catch (e) {} }
 function leave() {                                              /* stop the catalog player (the YouTube player takes over, or nothing plays) */
-  on = false; tok++;
-  try { A.dataset.kind = ''; A.pause(); A.removeAttribute('src'); A.load(); } catch (e) {}
+  on = false; tok++; xf = null;
+  EL.forEach(e => { try { e.dataset.kind = ''; e.pause(); e.removeAttribute('src'); e.load(); e.volume = 1; } catch (err) {} });
+  A = EL[0];
   unbindSession();
   document.body.classList.remove('catplay');
 }
@@ -155,12 +159,14 @@ function load(i, at) {
   const n = queue.length;
   idx = ((i % n) + n) % n;
   const t = queue[idx], my = ++tok;
+  cancelCross();
   const go = m => {
     if (my !== tok || !on) return;
     if (!m) return toYouTube(at);                               /* not in the catalog (or it could not load): YouTube plays it */
     try { onTrack(); } catch (e) {}
     render();
     A.dataset.kind = 'catalog';
+    try { A.volume = 1; } catch (e) {}
     A.src = m.url;
     if (at > 1) A.addEventListener('loadedmetadata', () => { try { A.currentTime = at; } catch (e) {} }, { once: true });
     const pr = A.play();
@@ -217,29 +223,89 @@ function syncIcons() {
   document.body.classList.toggle('still', stopped);
   if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState = stopped ? 'paused' : 'playing'; } catch (e) {} }
 }
-A.addEventListener('timeupdate', paint);
-A.addEventListener('durationchange', paint);
-A.addEventListener('playing', () => { if (!on || !A.dataset.kind) return; paused = false; syncIcons(); });
-A.addEventListener('pause', () => { if (!on || A.ended || !A.dataset.kind) return; paused = true; syncIcons(); });
-A.addEventListener('ended', () => { if (on && A.dataset.kind) next(); });
-A.addEventListener('error', () => {
-  if (!on || !A.dataset.kind) return;
-  const t = queue[idx], at = A.currentTime || 0;
-  if (t) matches.set(t.id, false);                              /* the catalog file did not play: the same song from YouTube */
-  say2('The catalog copy did not play. Using YouTube.');
-  refreshDl();
-  toYouTube(at);
+EL.forEach(el => {
+  el.addEventListener('timeupdate', () => { if (el === A) { paint(); crossCheck(); } });
+  el.addEventListener('durationchange', () => { if (el === A) paint(); });
+  el.addEventListener('playing', () => {
+    if (xf && el === xf.inn && !xf.committed) return commitCross();
+    if (el !== A || !on || !A.dataset.kind) return;
+    paused = false; syncIcons();
+  });
+  el.addEventListener('pause', () => { if (el !== A || !on || A.ended || !A.dataset.kind) return; paused = true; syncIcons(); });
+  el.addEventListener('ended', () => { if (el === A && on && A.dataset.kind) next(); });
+  el.addEventListener('error', () => {
+    if (xf && el === xf.inn && !xf.committed) {                 /* the next song's file did not load: no fade, the normal hand-over happens at the end */
+      const t = queue[xf.ni]; if (t) matches.set(t.id, false);
+      return cancelCross();
+    }
+    if (el !== A || !on || !A.dataset.kind) return;
+    const t = queue[idx], at = A.currentTime || 0;
+    if (t) matches.set(t.id, false);                            /* the catalog file did not play: the same song from YouTube */
+    say2('The catalog copy did not play. Using YouTube.');
+    refreshDl();
+    toYouTube(at);
+  });
 });
+
+/* ---------------------------------------------------------------- crossfade between catalog songs */
+/* The song that is ending fades out while the next one fades in, with the same smooth curve the YouTube DJ uses.
+   The length is the DJ crossfade setting (or the plain player's crossfade when DJ is off). */
+let xf = null;
+function crossCheck() {
+  if (xf) { if (!xf.committed && Date.now() - xf.t > 6000) cancelCross(); return; }
+  if (!VOL_OK || !on || A.paused || !A.dataset.kind || queue.length < 2) return;
+  const d = A.duration, c = A.currentTime;
+  if (!isFinite(d) || d < 4) return;
+  const F = Math.min(fadeLen(), d / 3, 20);
+  if (d - c > F + 1.2) return;                                  /* start a little early: the next file needs a moment to load */
+  const ni = (idx + 1) % queue.length, m = matches.get(queue[ni].id);
+  if (!m) return;                                               /* the next song is from YouTube (or unknown): no fade */
+  const out = A, inn = other();
+  try { inn.volume = 0; } catch (e) {}
+  inn.dataset.kind = 'catalog'; inn.src = m.url;
+  xf = { out, inn, ni, F, c0: 0, committed: false, t: Date.now() };
+  const pr = inn.play();
+  if (pr && pr.catch) pr.catch(() => { if (xf && xf.inn === inn && !xf.committed) cancelCross(); });   /* the phone refused a second player: plain hand-over */
+}
+function commitCross() {                                        /* the next song is playing (silent): it becomes the current song and the fade runs */
+  const x = xf; x.committed = true;
+  const rem = (x.out.duration || 0) - (x.out.currentTime || 0);
+  x.F = Math.max(0.5, Math.min(x.F, rem - 0.05));
+  x.c0 = x.inn.currentTime || 0;
+  A = x.inn; idx = x.ni; tok++;
+  try { onTrack(); } catch (e) {}
+  render(); warm();
+  if (radioOn && queue.length - idx <= 4 && !extending) { try { extendRadio(); } catch (e) {} }
+  if (!A.paused) { paused = false; syncIcons(); }
+}
+function stepCross() {
+  const x = xf; if (!x || !x.committed) return;
+  const t = Math.max(0, Math.min(1, ((x.inn.currentTime || 0) - x.c0) / x.F)), te = t * t * (3 - 2 * t);
+  try { x.out.volume = Math.max(0, Math.cos(te * Math.PI / 2)); x.inn.volume = Math.min(1, Math.sin(te * Math.PI / 2)); } catch (e) {}
+  if (t >= 1 || x.out.ended) finishCross();
+}
+function finishCross() {
+  const x = xf; if (!x) return; xf = null;
+  try { x.out.dataset.kind = ''; x.out.pause(); x.out.removeAttribute('src'); x.out.load(); x.out.volume = 1; x.inn.volume = 1; } catch (e) {}
+}
+function cancelCross() {
+  const x = xf; if (!x) return;
+  if (x.committed) return finishCross();
+  xf = null;
+  try { x.inn.dataset.kind = ''; x.inn.pause(); x.inn.removeAttribute('src'); x.inn.load(); x.inn.volume = 1; } catch (e) {}
+}
+setInterval(stepCross, 50);
+try { const w = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),50)'], { type: 'text/javascript' }))); w.onmessage = stepCross; } catch (e) {}   /* keeps stepping when the page is in the background */
 
 /* ---------------------------------------------------------------- lock screen / notification controls */
 function bindSession() {
   if (!('mediaSession' in navigator)) return;
   const set = (a, f) => { try { navigator.mediaSession.setActionHandler(a, f); } catch (e) {} };
-  set('play', () => { A.play().catch(() => {}); });
-  set('pause', () => A.pause());
+  set('play', () => { A.play().catch(() => {}); if (xf && xf.committed) xf.out.play().catch(() => {}); });
+  set('pause', () => { A.pause(); if (xf && xf.committed) xf.out.pause(); });
   set('nexttrack', next);
   set('previoustrack', prev);
-  set('seekto', d => { if (d && d.seekTime != null) { if (d.fastSeek && A.fastSeek) A.fastSeek(d.seekTime); else A.currentTime = d.seekTime; } });
+  set('seekto', d => { if (d && d.seekTime != null) { cancelCross(); if (d.fastSeek && A.fastSeek) A.fastSeek(d.seekTime); else A.currentTime = d.seekTime; } });
   set('seekforward', d => { A.currentTime = Math.min(A.duration || 1e9, A.currentTime + ((d && d.seekOffset) || 10)); });
   set('seekbackward', d => { A.currentTime = Math.max(0, A.currentTime - ((d && d.seekOffset) || 10)); });
 }
@@ -260,7 +326,8 @@ window.hardStart = function (at) {                              /* every song st
 wrap('togglePause', () => {
   if (!queue.length) return showHome();
   if (!A.dataset.kind) return begin(0);
-  if (A.paused) A.play().catch(() => {}); else A.pause();
+  const both = xf && xf.committed ? [A, xf.out] : [A];
+  if (A.paused) both.forEach(e => e.play().catch(() => {})); else both.forEach(e => e.pause());
 });
 wrap('goSong', dir => { if (dir < 0) prev(); else next(); });
 wrap('prevSong', prev);
@@ -301,7 +368,7 @@ $('skip').onclick = $('fnext').onclick = () => window.goSong(1);
   const show = e => { const f = frac(e), d = isFinite(A.duration) ? A.duration : 0; bar(f, f * d, d); };
   el.onpointerdown = function (e) { if (!on) return o.d && o.d.call(this, e); if (!A.dataset.kind || !A.duration) return; dragging = true; try { el.setPointerCapture(e.pointerId); } catch (_) {} show(e); };
   el.onpointermove = function (e) { if (!on) return o.m && o.m.call(this, e); if (dragging) show(e); };
-  el.onpointerup = function (e) { if (!on) return o.u && o.u.call(this, e); if (!dragging) return; dragging = false; A.currentTime = frac(e) * A.duration; };
+  el.onpointerup = function (e) { if (!on) return o.u && o.u.call(this, e); if (!dragging) return; dragging = false; cancelCross(); A.currentTime = frac(e) * A.duration; };
   el.onpointercancel = function (e) { if (!on) return o.c && o.c.call(this, e); dragging = false; };
 });
 addEventListener('keydown', e => {                              /* arrow keys seek 10 seconds */
@@ -339,10 +406,10 @@ document.addEventListener('click', e => {                       /* capture phase
   download(b.dataset.dlid || (t && t.id));
 }, true);
 
-/* the bottom-bar button follows the current song */
+/* the round Download button on the player follows the current song: it is only there when the song is in the catalog */
 const dl = document.createElement('button');
-dl.id = 'bDl'; dl.className = 'ib'; dl.title = 'Download this song'; dl.innerHTML = DLICON;
-{ const tools = $('tools'), after = $('bAdd'); if (tools) tools.insertBefore(dl, after ? after.nextSibling : null); }
+dl.id = 'bDl'; dl.className = 'dl-btn'; dl.title = 'Download this song'; dl.innerHTML = DLICON;
+($('box') || document.body).appendChild(dl);
 function refreshDl() {
   const t = queue[idx];
   dl.classList.toggle('show', !!(t && matches.get(t.id)));
@@ -375,5 +442,5 @@ watchList('list', li => queue[+li.dataset.i]);
 { const m = $('bMan'); if (m) m.addEventListener('click', () => { if (on && !A.paused) A.pause(); }); }
 
 refreshDl();
-window.catalogPlayer = { audio: A, matches, lookup };           /* handy in the browser console */
+window.catalogPlayer = { get audio() { return A; }, els: EL, matches, lookup };           /* handy in the browser console */
 })();
