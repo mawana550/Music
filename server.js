@@ -23,6 +23,7 @@ app.use(express.json());
 app.use(express.static(__dirname));
 
 require('./musicdl')(app);               // /music/download (saves a catalog song as a file)
+require('./stream')(app);                // /api/stream?videoId=…  (audio proxy for the <audio> decks)
 
 const PORT = process.env.PORT || 3000;
 
