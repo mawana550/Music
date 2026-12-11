@@ -1,13 +1,12 @@
 /* catalog.js: YouTube Music stays the only place you search and play from. This file adds the music catalog on top:
  *
- *   - While a song plays from YouTube, it is looked up in the catalog (cat/ folder: about 48,000 songs).
- *     If the same song is in the catalog, playback switches to it by itself, at the same spot.
- *     The catalog plays through one normal <audio> tag, so it keeps playing with the phone locked and the lock screen buttons work.
+ *   - Songs are looked up in the catalog (cat/ folder, or next to index.html). A song that is in the catalog plays from its audio file,
+ *     any other song plays from YouTube, exactly as before.
+ *   - The Auto DJ does NOT care which is which: each of its two decks plays either a YouTube video or a catalog audio file, chosen song by song,
+ *     so catalog and YouTube songs are mixed together with the same crossfades, effects, mix points and next-song brain.
  *   - A Download button shows up (search results, the queue, the bottom bar) ONLY for songs that are in the catalog.
- *   - Songs that are not in the catalog keep playing from YouTube exactly as before (DJ mixing, Manual DJ, everything).
  *
- * Load AFTER app.js, brain.js and manual.js. There is no source switch and nothing to pick: it all happens automatically.
- * Catalog songs play one after another, in full (no DJ crossfades): that is what keeps background playback reliable.
+ * Load AFTER app.js, brain.js and manual.js. Nothing to switch on: it all happens automatically.
  */
 (() => {
 'use strict';
@@ -28,10 +27,6 @@ const SERVER = (() => {
 /* One element for the whole session, never recreated: phones keep background playback alive when the SAME element moves to the next song. */
 const mkEl = () => { const e = document.createElement('audio'); e.preload = 'auto'; e.setAttribute('playsinline', ''); e.style.display = 'none'; document.body.appendChild(e); return e; };
 const EL = [mkEl(), mkEl()];                                    /* two tags, so one song can fade out while the next fades in */
-let A = EL[0];                                                  /* the one that holds the current song */
-const other = () => EL[A === EL[0] ? 1 : 0];
-/* phones such as iPhones ignore volume changes from web pages: there the songs follow each other without overlapping */
-const VOL_OK = (() => { try { const p = new Audio(); p.volume = 0.5; return p.volume === 0.5; } catch (e) { return false; } })();
 
 const SILENT = (() => {
   const n = 800, b = new ArrayBuffer(44 + n * 2), v = new DataView(b), w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
@@ -148,254 +143,121 @@ async function warm() {
   finally { warming = false; }
 }
 
-/* ---------------------------------------------------------------- playing from the catalog */
-const oHard = window.hardStart;                                 /* the YouTube player's own start */
-let on = false, tok = 0, dragging = false, told = false;
-
+/* ---------------------------------------------------------------- catalog songs as decks of the Auto DJ */
 function say2(msg, ms) { try { say(msg, [], ms || 3000); } catch (e) {} }
-function leave() {                                              /* stop the catalog player (the YouTube player takes over, or nothing plays) */
-  on = false; tok++; xf = null;
-  EL.forEach(e => { try { e.dataset.kind = ''; e.pause(); e.removeAttribute('src'); e.load(); e.volume = 1; } catch (err) {} });
-  A = EL[0];
-  unbindSession();
-  document.body.classList.remove('catplay');
+const bad = new Set();                                          /* songs whose catalog file would not play: YouTube plays those */
+const ART = [null, null];
+function art(i, id) {                                           /* video mode: a catalog song has no video, so its deck shows the cover */
+  let d = ART[i];
+  if (!d) {
+    const host = document.getElementById(i ? 'dB' : 'dA'); if (!host) return;
+    d = ART[i] = document.createElement('div'); d.className = 'catart'; host.appendChild(d);
+  }
+  d.style.backgroundImage = id ? 'url(' + thumb(id) + ')' : '';
+  d.style.display = id ? 'block' : 'none';
 }
-function begin(at) {                                            /* play queue[idx] from the catalog */
-  running = false; paused = false; fading = false; fd = null; pre = null;
-  try { P.forEach(p => { try { p.stopVideo(); } catch (e) {} }); } catch (e) {}
-  on = true;
-  document.body.classList.add('catplay');
-  if (A.paused || !A.dataset.kind) { try { A.src = SILENT; A.play().catch(() => {}); } catch (e) {} }   /* keep the tap's permission while we look the song up */
-  A.dataset.kind = '';
-  bindSession();
-  load(idx, at || 0);
-}
-function toYouTube(at) { leave(); const r = oHard.call(window, at); refreshDl(); return r; }
 
-function load(i, at) {
-  if (!queue.length) return;
-  const n = queue.length;
-  idx = ((i % n) + n) % n;
-  const t = queue[idx], my = ++tok;
-  cancelCross();
-  const go = m => {
-    if (my !== tok || !on) return;
-    if (!m) return toYouTube(at);                               /* not in the catalog (or it could not load): YouTube plays it */
-    try { onTrack(); } catch (e) {}
-    try { if (window.djPickNext) window.djPickNext(); } catch (e) {}   /* artist lock / artist spacing for the song that follows */
-    render();
-    A.dataset.kind = 'catalog';
-    try { A.volume = 1; } catch (e) {}
-    A.src = m.url;
-    if (at > 1) A.addEventListener('loadedmetadata', () => { try { A.currentTime = at; } catch (e) {} }, { once: true });
-    const pr = A.play();
-    if (pr && pr.catch) pr.catch(err => { if (err && err.name === 'NotAllowedError') { paused = true; syncIcons(); say2('Tap play to start.'); } });
-    if (!told && !at) { told = true; say2('Playing from the music catalog: it keeps playing with the screen locked.', 3500); }
-    warm();
-    if (radioOn && queue.length - idx <= 4 && !extending) { try { extendRadio(); } catch (e) {} }
+/* Each DJ deck P[i] is a YouTube player. This gives it a second voice: when loadVideoById is asked for a song that is in the catalog, the SAME deck
+   plays the audio file (EL[i]) and answers every question (position, length, state, volume, speed...) from it. Everything else in the app,
+   the DJ crossfades, mix points, scratch / brake effects, the brain, the progress bar, keeps talking to P[i] and cannot tell the difference. */
+function hybrid(i) {
+  const p = P[i], el = EL[i];
+  p.__hy = true; p.__cat = false;
+  const o = {};
+  ['loadVideoById', 'playVideo', 'pauseVideo', 'stopVideo', 'seekTo', 'getCurrentTime', 'getDuration', 'getPlayerState', 'setVolume', 'setPlaybackRate', 'getPlaybackRate', 'getVideoData']
+    .forEach(k => { const f = p[k]; o[k] = typeof f === 'function' ? f.bind(p) : () => undefined; });
+  let cat = false, vid = '', pend = 0, vol = 100, played = false;
+  try { el.preservesPitch = el.webkitPreservesPitch = false; } catch (e) {}                 /* scratch / brake effects change the pitch, as they do on YouTube */
+  /* a deck is heard only when it is the playing song or the one fading in: the one being prepared in the background stays silent */
+  const sound = () => P[active] === p || !!(fd && P[fd.inn] === p);
+  const clear = () => {
+    cat = false; p.__cat = false; played = false; pend = 0; el.dataset.kind = '';
+    try { el.pause(); } catch (e) {}
+    if (el.getAttribute('src')) { el.removeAttribute('src'); try { el.load(); } catch (e) {} }
+    art(i, '');
   };
-  if (matches.has(t.id)) go(matches.get(t.id));                 /* already known: start right now, in the same tick */
-  else lookup(t).then(go);
-}
-const next = () => { if (queue.length) load(idx + 1, 0); };
-const prev = () => { if (!queue.length) return; if ((A.currentTime || 0) > 5) A.currentTime = 0; else load(idx - 1, 0); };
+  const state = () => {                                         /* the same numbers the YouTube player gives */
+    if (!el.getAttribute('src') || el.error) return -1;
+    if (el.ended) return 0;
+    if (!el.paused) return el.readyState >= 3 && !el.seeking ? 1 : 3;
+    return played ? 2 : (el.readyState >= 2 ? 5 : 3);
+  };
 
-/* A song that plays from YouTube: once the catalog has it, switch over at the same spot */
+  p.loadVideoById = function (a) {
+    const id = typeof a === 'string' ? a : a && a.videoId, at = (a && a.startSeconds) || 0, m = id && matches.get(id);
+    if (!m || !m.url || bad.has(id)) {                          /* not in the catalog (or not known yet): YouTube */
+      if (cat) clear();
+      return o.loadVideoById(a);
+    }
+    vid = id; cat = true; p.__cat = true; played = false; pend = at;
+    try { o.stopVideo(); } catch (e) {}                         /* the video of this deck is not needed */
+    el.dataset.kind = 'catalog';
+    el.muted = !sound();
+    try { el.volume = Math.max(0, Math.min(1, vol / 100)); el.playbackRate = 1; } catch (e) {}
+    el.src = m.url;
+    art(i, id);
+    const pr = el.play(); if (pr && pr.catch) pr.catch(() => {});
+    refreshDl();
+  };
+  p.playVideo = function () { if (!cat) return o.playVideo(); el.muted = !sound(); const pr = el.play(); if (pr && pr.catch) pr.catch(() => {}); };
+  p.pauseVideo = function () { if (!cat) return o.pauseVideo(); try { el.pause(); } catch (e) {} };
+  p.stopVideo = function () { try { o.stopVideo(); } catch (e) {} if (cat) clear(); };
+  p.seekTo = function (s, allow) { if (!cat) return o.seekTo(s, allow); if (el.readyState > 0) { try { el.currentTime = s; } catch (e) {} } else pend = s; };
+  p.getCurrentTime = function () { return cat ? (el.currentTime || 0) : o.getCurrentTime(); };
+  p.getDuration = function () { return cat ? (isFinite(el.duration) ? el.duration : 0) : o.getDuration(); };
+  p.getPlayerState = function () { return cat ? state() : o.getPlayerState(); };
+  p.setVolume = function (v) { vol = v; try { el.volume = Math.max(0, Math.min(1, v / 100)); } catch (e) {} return o.setVolume(v); };   /* phones such as iPhones ignore it for audio, as for YouTube */
+  p.setPlaybackRate = function (r) { if (cat) { try { el.playbackRate = r; } catch (e) {} } return o.setPlaybackRate(r); };
+  p.getPlaybackRate = function () { return cat ? el.playbackRate : o.getPlaybackRate(); };
+  p.getVideoData = function () { return cat ? { video_id: vid } : o.getVideoData(); };
+
+  el.addEventListener('loadedmetadata', () => { if (cat && pend > 0) { try { el.currentTime = pend; } catch (e) {} pend = 0; } });
+  el.addEventListener('playing', () => { if (!cat) return; played = true; if (fd && P[fd.inn] === p) fd.innPlaying = true; });
+  el.addEventListener('error', () => {
+    if (!cat || !el.getAttribute('src')) return;                /* the catalog file did not play: the same song from YouTube, from the same spot */
+    const id = vid, at = el.currentTime || pend || 0;
+    bad.add(id); matches.set(id, false); clear(); refreshDl();
+    say2('The catalog copy did not play. Using YouTube.');
+    try { o.setVolume(vol); } catch (e) {}
+    o.loadVideoById({ videoId: id, startSeconds: at });
+  });
+}
+function ensureHybrid() {                                       /* the YouTube players add their own functions when they are ready: patch them after that */
+  try { if (typeof ready === 'undefined' || ready < 2) return; for (let i = 0; i < 2; i++) if (P[i] && !P[i].__hy) hybrid(i); } catch (e) {}
+}
+
+/* a song that already started on YouTube (its catalog entry was not known yet): once found, the same deck carries on from the catalog copy */
 let wtok = 0;
 function watch(t) {
   if (!t) return;
   const my = ++wtok;
-  lookup(t).then(m => {
-    refreshDl();
-    if (!m || my !== wtok || on || paused || !running || fd) return;
-    const c = queue[idx];
-    if (!c || c.id !== t.id) return;
-    let pos = 0; try { pos = yPos(active); } catch (e) {}
-    begin(pos);
-  });
+  lookup(t).then(m => { refreshDl(); if (m && my === wtok) swapIn(t); });
   warm();
 }
-
-/* ---------------------------------------------------------------- audio events */
-const bar = (f, c, d) => {
-  $('prog').style.width = $('fprog').style.width = f * 100 + '%';
-  $('knob').style.left = f * 100 + '%';
-  $('tc').textContent = fmt(c); $('td').textContent = fmt(d);
-  $('ftime').textContent = fmt(c) + ' / ' + fmt(d);
-};
-let lastPos = 0;
-function paint() {
-  if (!on || dragging || !A.dataset.kind) return;
-  const d = isFinite(A.duration) ? A.duration : 0, c = A.currentTime || 0;
-  bar(d ? Math.min(1, c / d) : 0, c, d);
-  const mk = $('mixmk'); if (mk) mk.style.display = 'none';
-  const now = Date.now();
-  if (d && now - lastPos > 1000 && 'mediaSession' in navigator && navigator.mediaSession.setPositionState) {
-    lastPos = now;
-    try { navigator.mediaSession.setPositionState({ duration: d, playbackRate: 1, position: Math.min(c, d) }); } catch (e) {}
-  }
-}
-function syncIcons() {
-  if (!on) return;
-  const stopped = A.paused || !A.dataset.kind;
-  $('pp').innerHTML = $('fpp').innerHTML = stopped ? ICON.play : ICON.pause;
-  document.body.classList.toggle('still', stopped);
-  if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState = stopped ? 'paused' : 'playing'; } catch (e) {} }
-}
-EL.forEach(el => {
-  el.addEventListener('timeupdate', () => { if (el === A) { paint(); crossCheck(); } });
-  el.addEventListener('durationchange', () => { if (el === A) paint(); });
-  el.addEventListener('playing', () => {
-    if (xf && el === xf.inn && !xf.committed) return commitCross();
-    if (el !== A || !on || !A.dataset.kind) return;
-    paused = false; syncIcons();
-  });
-  el.addEventListener('pause', () => { if (el !== A || !on || A.ended || !A.dataset.kind) return; paused = true; syncIcons(); });
-  el.addEventListener('ended', () => { if (el === A && on && A.dataset.kind) next(); });
-  el.addEventListener('error', () => {
-    if (xf && el === xf.inn && !xf.committed) {                 /* the next song's file did not load: no fade, the normal hand-over happens at the end */
-      const t = queue[xf.ni]; if (t) matches.set(t.id, false);
-      return cancelCross();
-    }
-    if (el !== A || !on || !A.dataset.kind) return;
-    const t = queue[idx], at = A.currentTime || 0;
-    if (t) matches.set(t.id, false);                            /* the catalog file did not play: the same song from YouTube */
-    say2('The catalog copy did not play. Using YouTube.');
-    refreshDl();
-    toYouTube(at);
-  });
-});
-
-/* ---------------------------------------------------------------- crossfade between catalog songs */
-/* The song that is ending fades out while the next one fades in, with the same smooth curve the YouTube DJ uses.
-   The length is the DJ crossfade setting (or the plain player's crossfade when DJ is off). */
-let xf = null;
-function crossCheck() {
-  if (xf) { if (!xf.committed && Date.now() - xf.t > 6000) cancelCross(); return; }
-  if (!VOL_OK || !on || A.paused || !A.dataset.kind || queue.length < 2) return;
-  const d = A.duration, c = A.currentTime;
-  if (!isFinite(d) || d < 4) return;
-  const F = Math.min(fadeLen(), d / 3, 20);
-  if (d - c > F + 1.2) return;                                  /* start a little early: the next file needs a moment to load */
-  const ni = (idx + 1) % queue.length, m = matches.get(queue[ni].id);
-  if (!m) return;                                               /* the next song is from YouTube (or unknown): no fade */
-  const out = A, inn = other();
-  try { inn.volume = 0; } catch (e) {}
-  inn.dataset.kind = 'catalog'; inn.src = m.url;
-  xf = { out, inn, ni, F, c0: 0, committed: false, t: Date.now() };
-  const pr = inn.play();
-  if (pr && pr.catch) pr.catch(() => { if (xf && xf.inn === inn && !xf.committed) cancelCross(); });   /* the phone refused a second player: plain hand-over */
-}
-function commitCross() {                                        /* the next song is playing (silent): it becomes the current song and the fade runs */
-  const x = xf; x.committed = true;
-  const rem = (x.out.duration || 0) - (x.out.currentTime || 0);
-  x.F = Math.max(0.5, Math.min(x.F, rem - 0.05));
-  x.c0 = x.inn.currentTime || 0;
-  A = x.inn; idx = x.ni; tok++;
-  try { onTrack(); } catch (e) {}
-  try { if (window.djPickNext) window.djPickNext(); } catch (e) {}
-  render(); warm();
-  if (radioOn && queue.length - idx <= 4 && !extending) { try { extendRadio(); } catch (e) {} }
-  if (!A.paused) { paused = false; syncIcons(); }
-}
-function stepCross() {
-  const x = xf; if (!x || !x.committed) return;
-  const t = Math.max(0, Math.min(1, ((x.inn.currentTime || 0) - x.c0) / x.F)), te = t * t * (3 - 2 * t);
-  try { x.out.volume = Math.max(0, Math.cos(te * Math.PI / 2)); x.inn.volume = Math.min(1, Math.sin(te * Math.PI / 2)); } catch (e) {}
-  if (t >= 1 || x.out.ended) finishCross();
-}
-function finishCross() {
-  const x = xf; if (!x) return; xf = null;
-  try { x.out.dataset.kind = ''; x.out.pause(); x.out.removeAttribute('src'); x.out.load(); x.out.volume = 1; x.inn.volume = 1; } catch (e) {}
-}
-function cancelCross() {
-  const x = xf; if (!x) return;
-  if (x.committed) return finishCross();
-  xf = null;
-  try { x.inn.dataset.kind = ''; x.inn.pause(); x.inn.removeAttribute('src'); x.inn.load(); x.inn.volume = 1; } catch (e) {}
-}
-setInterval(stepCross, 50);
-try { const w = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),50)'], { type: 'text/javascript' }))); w.onmessage = stepCross; } catch (e) {}   /* keeps stepping when the page is in the background */
-
-/* ---------------------------------------------------------------- lock screen / notification controls */
-function bindSession() {
-  if (!('mediaSession' in navigator)) return;
-  const set = (a, f) => { try { navigator.mediaSession.setActionHandler(a, f); } catch (e) {} };
-  set('play', () => { A.play().catch(() => {}); if (xf && xf.committed) xf.out.play().catch(() => {}); });
-  set('pause', () => { A.pause(); if (xf && xf.committed) xf.out.pause(); });
-  set('nexttrack', next);
-  set('previoustrack', prev);
-  set('seekto', d => { if (d && d.seekTime != null) { cancelCross(); if (d.fastSeek && A.fastSeek) A.fastSeek(d.seekTime); else A.currentTime = d.seekTime; } });
-  set('seekforward', d => { A.currentTime = Math.min(A.duration || 1e9, A.currentTime + ((d && d.seekOffset) || 10)); });
-  set('seekbackward', d => { A.currentTime = Math.max(0, A.currentTime - ((d && d.seekOffset) || 10)); });
-}
-function unbindSession() {
-  if (!('mediaSession' in navigator)) return;
-  ['seekto', 'seekforward', 'seekbackward'].forEach(a => { try { navigator.mediaSession.setActionHandler(a, null); } catch (e) {} });
+function swapIn(t) {
+  ensureHybrid();
+  const c = queue[idx];
+  if (!c || c.id !== t.id || !running || paused || fading || fd || (pre && pre.want)) return;
+  const p = P[active]; if (!p || p.__cat) return;
+  let ps = -9, pos = 0; try { ps = p.getPlayerState(); pos = p.getCurrentTime() || 0; } catch (e) { return; }
+  if (ps !== 1 || pos > 25) return;                             /* only near the start, so the two copies still line up */
+  p.loadVideoById({ videoId: t.id, startSeconds: pos });
 }
 
 /* ---------------------------------------------------------------- plug into the existing player */
-const wrap = (name, fn) => { const o = window[name]; window[name] = function () { return on ? fn.apply(this, arguments) : (o ? o.apply(this, arguments) : undefined); }; };
-
-window.hardStart = function (at) {                              /* every song start passes here */
-  const t = queue[idx];
-  if (t && matches.get(t.id)) return begin(at);                 /* already known to be in the catalog: skip YouTube completely */
-  if (on) leave();
-  return oHard.apply(this, arguments);                          /* YouTube starts it; onTrack below then checks the catalog and may switch */
-};
-wrap('togglePause', () => {
-  if (!queue.length) return showHome();
-  if (!A.dataset.kind) return begin(0);
-  const both = xf && xf.committed ? [A, xf.out] : [A];
-  if (A.paused) both.forEach(e => e.play().catch(() => {})); else both.forEach(e => e.pause());
-});
-wrap('goSong', dir => { if (dir < 0) prev(); else next(); });
-wrap('prevSong', prev);
-wrap('mixNow', (f, dir) => { if (dir < 0) prev(); else next(); });
-wrap('mixTo', i => load(i, 0));
+{
+  const o = window.hardStart;                                   /* every first song start passes here: make the decks hybrid before they load anything */
+  window.hardStart = function () { ensureHybrid(); return o.apply(this, arguments); };
+}
 {
   const o = window.onTrack;
   window.onTrack = function () {                                /* a new song became current */
     const r = o.apply(this, arguments);
-    if (on) bindSession(); else watch(queue[idx]);              /* onTrack resets the lock screen buttons: put ours back */
-    refreshDl();
+    ensureHybrid(); watch(queue[idx]); refreshDl();
     return r;
   };
 }
-{
-  const o = window.render;
-  window.render = function () { const r = o.apply(this, arguments); syncIcons(); return r; };
-}
-{
-  const o = window.saveQ;                                       /* remember the real position, not the (idle) YouTube player's */
-  window.saveQ = function () {
-    const r = o.apply(this, arguments);
-    if (on && A.dataset.kind) { try { const q = JSON.parse(localStorage.getItem('adjQ') || 'null'); if (q) { q.t = Math.floor(A.currentTime || 0); localStorage.setItem('adjQ', JSON.stringify(q)); } } catch (e) {} }
-    return r;
-  };
-}
-/* the buttons were wired to the original functions: point them at whatever is current */
-$('pp').onclick = $('fpp').onclick = () => window.togglePause();
-$('prev').onclick = $('fprev').onclick = () => window.prevSong();
-$('skip').onclick = $('fnext').onclick = () => window.goSong(1);
-{
-  const o = $('jump').onclick;
-  $('jump').onclick = function (e) { if (on) { A.currentTime = Math.min(A.duration || 1e9, (A.currentTime || 0) + 10); } else if (o) o.call(this, e); };
-}
-['pbar', 'fbar'].forEach(id => {                                /* progress bars */
-  const el = $(id), o = { d: el.onpointerdown, m: el.onpointermove, u: el.onpointerup, c: el.onpointercancel };
-  const frac = e => { const r = el.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
-  const show = e => { const f = frac(e), d = isFinite(A.duration) ? A.duration : 0; bar(f, f * d, d); };
-  el.onpointerdown = function (e) { if (!on) return o.d && o.d.call(this, e); if (!A.dataset.kind || !A.duration) return; dragging = true; try { el.setPointerCapture(e.pointerId); } catch (_) {} show(e); };
-  el.onpointermove = function (e) { if (!on) return o.m && o.m.call(this, e); if (dragging) show(e); };
-  el.onpointerup = function (e) { if (!on) return o.u && o.u.call(this, e); if (!dragging) return; dragging = false; cancelCross(); A.currentTime = frac(e) * A.duration; };
-  el.onpointercancel = function (e) { if (!on) return o.c && o.c.call(this, e); dragging = false; };
-});
-addEventListener('keydown', e => {                              /* arrow keys seek 10 seconds */
-  if (!on || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey || document.body.classList.contains('manual-open')) return;
-  if (e.key === 'ArrowRight') A.currentTime = Math.min(A.duration || 1e9, A.currentTime + 10);
-  else if (e.key === 'ArrowLeft') A.currentTime = Math.max(0, A.currentTime - 10);
-});
+try { loadCatalog(); } catch (e) {}                             /* start loading the catalog index now, so the first songs are already known */
 
 /* ---------------------------------------------------------------- download buttons: only for songs that are in the catalog */
 const DLICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12"/><path d="M6 12l6 6 6-6"/><path d="M5 20h14"/></svg>';
@@ -458,9 +320,6 @@ function watchList(id, track) {
 watchList('res', (li, i) => (typeof RES !== 'undefined' ? RES : [])[i]);
 watchList('list', li => queue[+li.dataset.i]);
 
-/* opening Manual DJ parks whatever is playing, catalog included */
-{ const m = $('bMan'); if (m) m.addEventListener('click', () => { if (on && !A.paused) A.pause(); }); }
-
 refreshDl();
-window.catalogPlayer = { get audio() { return A; }, els: EL, matches, lookup };           /* handy in the browser console */
+window.catalogPlayer = { els: EL, matches, lookup, bad };           /* handy in the browser console */
 })();
