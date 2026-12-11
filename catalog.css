@@ -1,4 +1,5 @@
-/* catalog.css: tweaks while a song plays from the music catalog (the YouTube-only controls are hidden) and the Download buttons */
+/* catalog.css: the cover a deck shows while it plays a catalog song (it has no video) and the Download buttons */
+.catart{position:absolute;inset:0;z-index:2;display:none;background:#000 center/cover no-repeat;pointer-events:none}
 body.catplay #bVid,body.catplay #bFS,body.catplay .boxctl,body.catplay #bPlus,body.catplay #bFull,body.catplay #mark,
 body.catplay #bDJ,body.catplay #mans,body.catplay #djs,body.catplay #mixmk{display:none!important}
 
