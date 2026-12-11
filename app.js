@@ -345,7 +345,11 @@ function limitFor(d,s,i){
   return Math.min(d,base+(xt[i]||0));
 }
 
-let wd=0,wdN=0;
+let wd=0,wdN=0,adSince=0,adStrike=0,adTold=0;const reloaded={};
+function adAdvice(){      /* after 3 stuck songs in a row, say what helps */
+  if(adStrike<3||Date.now()-adTold<600000)return;adTold=Date.now();
+  say('YouTube keeps showing ads that block the songs. Signing in to YouTube Premium in this browser removes them. Songs from the music catalog never have ads.',[],10000);
+}
 function tick(){
   if(!running||ready<2)return;
   const now=Date.now();
@@ -359,10 +363,23 @@ function tick(){
   if(pre&&pre.want&&(pre.ready||now-pre.t0>4500)){beginFade(pre.want.f);return}
   if(paused)return;
   const p=P[active];let d=0,c=0,ps=-9;try{d=p.getDuration();c=p.getCurrentTime();ps=p.getPlayerState()}catch(e){return}
+  /* YOUTUBE ADS: while an ad plays, the player reports the ad's id / length, not the song's. Wait for it quietly: no reloads (each reload asks for a NEW ad),
+     no mixing out, no progress bar jumps. If an ad hangs for 40 s, move on to the next song instead of looping. */
+  let isAd=false;try{const vd=p.getVideoData&&p.getVideoData(),want=deckVid[active],dd=durs[want];
+    isAd=!!(want&&((vd&&vd.video_id&&vd.video_id!==want)||(dd>0&&d>0&&Math.abs(d-dd)>8)))}catch(e){}
+  if(isAd&&ps!==0){
+    if(!adSince){adSince=now;say('A YouTube ad is playing. Waiting for it to finish…',[],3500)}
+    wd=0;wdN=0;
+    if(now-adSince>40000){adSince=0;adStrike++;adAdvice();mixNow(1,1)}
+    return;
+  }
+  if(adSince&&ps===1){adSince=0;adStrike=0}
   if(ps===1||ps===3){wd=0;wdN=0}
   else if(ps!==0){
     if(!wd)wd=now;
-    else if(now-wd>2500){wd=now;wdN++;try{if(wdN%3===0)p.loadVideoById({videoId:deckVid[active],startSeconds:Math.max(st[active]||0,c)});else p.playVideo()}catch(e){}if(wdN>=7){wdN=0;mixNow(1,1)}}
+    else if(now-wd>2500){wd=now;wdN++;
+      try{if(wdN===3&&!reloaded[deckVid[active]]){reloaded[deckVid[active]]=1;p.loadVideoById({videoId:deckVid[active],startSeconds:Math.max(st[active]||0,c)})}else p.playVideo()}catch(e){}   /* ONE reload per song, never a loop */
+      if(wdN>=7){wdN=0;adStrike++;adAdvice();mixNow(1,1)}}
   }
   if(!d)return;
   const s=st[active]||0,L=limitFor(d,s,active),f=Math.max(.3,Math.min(fadeLen(),(L-s)/2)),ended=ps===0;
