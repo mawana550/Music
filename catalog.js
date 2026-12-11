@@ -192,8 +192,9 @@ function hybrid(i) {
     catch (e) { src = gain = null; }
   }
   /* dir 0 = this deck fades out, 1 = fades in. dur seconds, starting delay seconds from now. */
+  const ytRamp = p.__ramp;                                      /* the audio decks (decks.js) schedule their own fade: chain to it for songs that are not from the catalog */
   p.__ramp = function (dir, dur, delay) {
-    if (!gain || !cat || !XC) return false;
+    if (!(gain && cat && XC)) return ytRamp ? ytRamp.call(p, dir, dur, delay) : false;
     const n = 96, curve = new Float32Array(n), t = XC.currentTime + Math.max(0.005, delay || 0);
     for (let k = 0; k < n; k++) { const u = k / (n - 1) * Math.PI / 2; curve[k] = Math.pow(dir ? Math.sin(u) : Math.cos(u), 1.5); }
     try {
