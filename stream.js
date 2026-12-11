@@ -142,7 +142,37 @@ async function pipeUpstream(req, res, id, fresh) {
   body.pipe(res);
 }
 
+/* /api/stream/check?videoId=...  : open it in a browser to see which step fails (shows no secrets) */
+async function check(id) {
+  const out = { node: process.version, videoId: id, resolvers: [], upstream: null };
+  let first = null;
+  for (const [name, fn] of [['youtubei.js', viaYoutubei], ['ytdl-core', viaYtdl], ['yt-dlp', viaYtdlp]]) {
+    const t0 = Date.now();
+    try {
+      const r = await fn(id);
+      out.resolvers.push({ name, ok: true, ms: Date.now() - t0, mime: r.mime, host: new URL(r.url).host });
+      if (!first) first = r;
+    } catch (e) { out.resolvers.push({ name, ok: false, ms: Date.now() - t0, error: String(e.message || e).slice(0, 200) }); }
+  }
+  if (first) {
+    try {
+      const up = await fetch(first.url, { headers: { Range: 'bytes=0-1', 'User-Agent': UA } });
+      out.upstream = { status: up.status, contentRange: up.headers.get('content-range') };
+    } catch (e) { out.upstream = { error: String(e.message || e).slice(0, 200) }; }
+  }
+  out.verdict = !first ? 'No resolver could find the audio (YouTube is probably blocking this server, or the libraries are out of date).'
+    : out.upstream && (out.upstream.status === 206 || out.upstream.status === 200) ? 'OK: this server can stream this song.'
+    : 'Found the audio but YouTube refused the download from this server (status ' + (out.upstream && out.upstream.status) + ').';
+  return out;
+}
+
 module.exports = function mount(app) {
+  app.get('/api/stream/check', async (req, res) => {
+    corsHeaders(res);
+    const id = String(req.query.videoId || 'dQw4w9WgXcQ');
+    if (!ID_RE.test(id)) return fail(res, 400, 'videoId must be an 11 character YouTube id');
+    try { res.json(await check(id)); } catch (e) { fail(res, 500, String(e.message || e)); }
+  });
   app.options('/api/stream', (_req, res) => { corsHeaders(res); res.status(204).end(); });
   app.get('/api/stream', async (req, res) => {
     corsHeaders(res);
