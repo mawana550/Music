@@ -351,3 +351,25 @@ input[type=range].eq-slider::-webkit-slider-thumb{-webkit-appearance:none;width:
   background:rgba(24,18,30,.82);border:1px solid rgba(255,255,255,.25);color:#fff;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 .hx svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
 .hx:active{background:rgba(255,255,255,.22)}
+
+/* Artist lock button: bottom-left corner of the player. The Download button is its mirror image at the bottom-right. */
+.lk-btn{
+  position:absolute;left:12px;bottom:12px;z-index:10;max-width:calc(100% - 92px);
+  display:flex;align-items:center;gap:7px;height:42px;padding:0 14px 0 11px;border-radius:999px;
+  background:rgba(14,6,22,.66);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  border:1px solid rgba(255,255,255,.22);color:#fff;font-weight:600;font-size:13px;cursor:pointer;
+  box-shadow:0 10px 24px -8px rgba(0,0,0,.75),0 0 22px -6px var(--c1);
+  transition:transform .2s cubic-bezier(.3,1.6,.5,1),background .3s,opacity .4s;
+}
+.lk-btn:active{transform:scale(.94)}
+.lk-btn svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.lk-btn span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lk-btn.on{background:linear-gradient(135deg,var(--c1),var(--c2));border-color:transparent}
+.dl-btn{transition:opacity .4s,transform .2s cubic-bezier(.3,1.6,.5,1),background .3s}
+#box #toast{z-index:12}                                                      /* messages sit above the two corner buttons */
+#box.fs .lk-btn,#box.fs .dl-btn{bottom:92px}
+#box.fs.idle .lk-btn,#box.fs.idle .dl-btn{opacity:0;pointer-events:none}
+@media (max-width:900px),(pointer:coarse){
+  .lk-btn{height:46px;font-size:14px}
+  #box.fs .lk-btn,#box.fs .dl-btn{bottom:calc(env(safe-area-inset-bottom) + 84px)}
+}
