@@ -42,7 +42,7 @@ const SILENT = (() => {
    Everywhere else audio.volume works and is used. Needs the music host to allow CORS; if it does not, we quietly go back to plain audio. */
 const volOK = (() => { try { const e = EL[0]; e.volume = 0.5; const ok = Math.abs(e.volume - 0.5) < 0.01; e.volume = 1; return ok; } catch (err) { return false; } })();
 const GAINKEY = 'adjCatGain', NOCORS = 'adjCatNoCors';
-const gainOn = () => store.get(GAINKEY) !== '0';
+const gainOn = () => store.get(GAINKEY) === '1';               /* opt-in: on iPhone it can interrupt playback, so it is off unless you tick it in Settings */
 let XC = null;
 function gctx() {
   if (!XC) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null; try { XC = new C(); } catch (e) { return null; } }
@@ -314,7 +314,7 @@ try {                                                           /* Settings: onl
   const host = document.getElementById('shSet');
   if (host && !volOK) {
     const l = document.createElement('label'); l.style.cssText = 'display:block;margin-top:10px;font-size:13px';
-    l.innerHTML = '<input type="checkbox" id="catGain"> Smooth volume fades for catalog songs (turn off if songs go silent with the screen locked)';
+    l.innerHTML = '<input type="checkbox" id="catGain"> Smooth volume fades for catalog songs (experimental: turn off if songs stop or pause by themselves)';
     host.appendChild(l); const cb = l.querySelector('input'); cb.checked = gainOn();
     cb.onchange = () => { try { localStorage.setItem(GAINKEY, cb.checked ? '1' : '0'); } catch (e) {} };
   }
