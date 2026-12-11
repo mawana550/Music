@@ -366,7 +366,7 @@ function tick(){
   /* YOUTUBE ADS: while an ad plays, the player reports the ad's id / length, not the song's. Wait for it quietly: no reloads (each reload asks for a NEW ad),
      no mixing out, no progress bar jumps. If an ad hangs for 40 s, move on to the next song instead of looping. */
   let isAd=false;try{const vd=p.getVideoData&&p.getVideoData(),want=deckVid[active],dd=durs[want];
-    isAd=!!(want&&((vd&&vd.video_id&&vd.video_id!==want)||(dd>0&&d>0&&Math.abs(d-dd)>8)))}catch(e){}
+    isAd=!p.__cat&&!!(want&&((vd&&vd.video_id&&vd.video_id!==want)||(dd>0&&d>0&&Math.abs(d-dd)>8)))}catch(e){}   /* a catalog file is never an ad */
   if(isAd&&ps!==0){
     if(!adSince){adSince=now;say('A YouTube ad is playing. Waiting for it to finish…',[],3500)}
     wd=0;wdN=0;
