@@ -1,8 +1,8 @@
 /* radiomode.js: loads after radio.js. Tapping Radio now opens 3 options:
-   1. Artist  - songs by this artist, mainly from the same era as the song (needs no other artists).
-   2. Mixed   - the normal radio: similar songs in the genre, the artist and similar artists.
-   3. Era     - songs from related years: Same era as this song, Classic, Medium or New (any artist, same genre).
-   Everything else (home recommendations, links) still starts the normal Mixed radio. */
+   1. Artist  - this artist's songs only, biggest hits (most played) first. This is the ONLY option that switches the Artist lock on.
+   2. Mixed   - a few songs by this artist plus hit songs by similar artists in the same genre.
+   3. Era     - hit songs (most played) from the chosen years: Same era as this song, Classic, Medium or New. Any artist, same genre, never locked.
+   Only the Radio button / the radio button on a queue row ask. Home recommendations and links start the Mixed radio straight away. */
 (()=>{
 'use strict';
 const PREV=window.radioPool,K=()=>window.radioKit,E=()=>window.djEra,Y0=new Date().getFullYear();
@@ -44,18 +44,18 @@ async function clean(list,seed,sn,seen){
   return l.map(t=>({...t,chId:t.chId||(meta[t.id]&&meta[t.id].chId),n:normSeed(t)})).filter(c=>{if(keys.has(c.n.key))return false;keys.add(c.n.key);return true});
 }
 
-/* ---- 1. ARTIST: this artist's songs, nearest in year to the song that started the radio */
+/* ---- 1. ARTIST: only this artist's songs, the most played ones first (the year of the starting song is just a small tie-breaker) */
 async function artistPool(seed,m,ext,seen){
   const sn=normSeed(seed),a=sn.art,vary=ext?rnd(['hits','top','popular','official audio','best']):'';
   await ensure([seed.id]);const Y=yearOf(seed);
-  const qs=[[a+' songs '+vary,25,'viewCount'],[a+' feat ft',20],Y?[a+' '+(Y+(ext?(Math.random()*5|0)-2:0))+' songs',20]:[a+' old songs',20]];
-  const res=(await Promise.all(qs.map(([q,n,o])=>search(q.trim(),n,o).catch(()=>[])))).flat();
-  let l=(await clean(res,seed,sn,seen)).filter(c=>byArt(c,sn.ak));
+  const qs=[[a+' songs '+vary,25,'viewCount'],[a+' best hits '+vary,25,'viewCount'],[a+' feat ft',20,'viewCount'],Y?[a+' '+(Y+(ext?(Math.random()*5|0)-2:0))+' songs',20]:[a+' old songs',20]];
+  const lists=await Promise.all(qs.map(([q,n,o])=>search(q.trim(),n,o).catch(()=>[])));
+  const rank=new Map();lists.forEach(l=>l.forEach((t,i)=>{if(!rank.has(t.id)||i<rank.get(t.id))rank.set(t.id,i)}));   /* position in a most-viewed-first search */
+  let l=(await clean(lists.flat(),seed,sn,seen)).filter(c=>byArt(c,sn.ak));
   await ensure(l.map(c=>c.id));
-  l.forEach(c=>{const y=yearOf(c);c.d=(Y!=null&&y!=null)?Math.abs(y-Y):(Y!=null?6:3);c.s=c.d+Math.random()*2.5});
+  l.forEach(c=>{const y=yearOf(c),r=rank.has(c.id)?rank.get(c.id):30;
+    c.s=r*.6+((Y!=null&&y!=null)?Math.min(Math.abs(y-Y),10)*.4:2)+Math.random()*3});
   l.sort((x,y)=>x.s-y.s);
-  const near=l.filter(c=>c.d<=5);
-  if(near.length>=12)l=near.concat(l.filter(c=>c.d>5).slice(0,4));    /* mainly the era; a few others only so the list never runs dry */
   if(l.length<8){                                                  /* artist has little on YouTube: top up with the normal radio, own songs first */
     try{const more=await PREV(seed,m,ext);const have=new Set(l.map(c=>c.id));
       const extra=more.filter(t=>!have.has(t.id)&&!seen.has(t.id)).map(t=>({...t,n:normSeed(t)}));
@@ -64,7 +64,7 @@ async function artistPool(seed,m,ext,seen){
   return strip(l.slice(0,ext?25:40));
 }
 
-/* ---- 3. ERA: any artist, same genre / region, released in the chosen years */
+/* ---- 3. ERA: hit songs (most played first) of the chosen years, any artist, same genre / region */
 async function eraPool(seed,m,ext,seen,era){
   const sn=normSeed(seed);
   await ensure([seed.id]);const Y=yearOf(seed);
@@ -74,12 +74,14 @@ async function eraPool(seed,m,ext,seen,era){
   try{g=(profile(m).g||[])[0]||''}catch(e){}
   try{const rc=await regionFor(m,[]);R=(CTRY[rc]&&CTRY[rc][1])||''}catch(e){}
   const span=[];for(let y=Math.max(lo,1990);y<=Math.min(hi,Y0);y++)span.push(y);
-  const yrs=shuffle(span).slice(0,3),word=era==='classic'?'old school classics':era==='new'?'new':'hits';
-  const qs=[...yrs.map(y=>[(g+' '+R+' '+word+' '+y).replace(/\s+/g,' ').trim(),20]),
-            [('songs like '+sn.art+' '+g+' '+(yrs[0]||'')).trim(),20,'viewCount']];
-  const [base,found]=await Promise.all([PREV(seed,m,ext).catch(()=>[]),Promise.all(qs.map(([q,n,o])=>search(q,n,o).catch(()=>[]))).then(r=>r.flat())]);
+  const yrs=shuffle(span).slice(0,3),word=era==='classic'?'old school classics hits':era==='new'?'new hits':'hits';
+  const qs=[...yrs.map(y=>[(g+' '+R+' '+word+' '+y).replace(/\s+/g,' ').trim(),20,'viewCount']),
+            [('songs like '+sn.art+' '+g+' '+(yrs[0]||'')).trim(),20,'viewCount'],
+            [(sn.art+' hits '+(yrs[0]||'')).trim(),15,'viewCount']];            /* the starting artist's own hits from those years */
+  const [base,lists]=await Promise.all([PREV(seed,m,ext).catch(()=>[]),Promise.all(qs.map(([q,n,o])=>search(q,n,o).catch(()=>[])))]);
+  const rank=new Map();lists.forEach(l=>l.forEach((t,i)=>{if(!rank.has(t.id)||i<rank.get(t.id))rank.set(t.id,i)}));
   const pos=new Map(base.map((t,i)=>[t.id,i]));
-  let l=await clean([...base,...found],seed,sn,seen);
+  let l=await clean([...base,...lists.flat()],seed,sn,seen);
   await ensure(l.map(c=>c.id));
   const yr=c=>yearOf(c);
   let inR=l.filter(c=>{const y=yr(c);return y!=null&&y>=lo&&y<=hi});
@@ -87,7 +89,8 @@ async function eraPool(seed,m,ext,seen,era){
     const want=era==='classic'||(era==='same'&&cls==='old')?'old':era==='new'||(era==='mid')?'new':null;
     if(want){const loose=l.filter(c=>yr(c)==null&&E().of(c)===want);inR=inR.concat(loose)}
   }
-  inR.forEach(c=>{c.s=(pos.has(c.id)?pos.get(c.id)*.4:10)+Math.random()*12});
+  /* hits first: the better of "position in the most-viewed search" and "position in the genre radio", then a little shuffle so every radio differs */
+  inR.forEach(c=>{const r=rank.has(c.id)?rank.get(c.id)*.6:99,p=pos.has(c.id)?pos.get(c.id)*.4:99;c.s=Math.min(r,p,14)+Math.random()*4});
   inR.sort((x,y)=>x.s-y.s);
   return strip(mix(inR,ext?25:40));
 }
@@ -106,26 +109,28 @@ window.radioPool=async function(seed,m,ext){
   return PREV.apply(this,arguments);
 };
 
-/* ---- startRadio: EVERY radio start (queue rows, dock button, search bar, home screen, links) now asks which mode first.
-   The real start only runs once a mode is chosen; the returned promise resolves when the radio is built or the menu is closed. */
+/* ---- startRadio: called directly by the home screen and links = Mixed radio, no menu.
+   The Radio button and the radio button on a queue row go through radioFrom() below, which asks first. */
 const SR=window.startRadio;
 const LBL={artist:'Artist',classic:'Classic',mid:'Medium',new:'New',same:'Same era'};
 async function run(seed,i,mode){
   window.radioMode=mode.type==='mixed'?null:mode;
-  await SR.call(window,seed,i,{lock:mode.type==='artist'});
+  window.djRadioMode={lock:mode.type==='artist'};                 /* radio.js: only the Artist radio is locked (6 of 10 songs by the artist) */
+  await SR.call(window,seed,i,{lock:mode.type==='artist'});       /* brain.js: only the Artist radio switches the Artist lock on */
   if(mode.type!=='mixed')try{busy('Radio ('+(mode.type==='era'?'Era: '+LBL[mode.era]:'Artist')+'): '+names(seed).song)}catch(e){}
 }
 window.startRadio=function(seed,i,opt){
   if(opt&&opt.mode)return run(seed,i,opt.mode);
-  return askMode(seed,i);
+  if(opt&&opt.ask)return askMode(seed,i);
+  return run(seed,i,{type:'mixed'});
 };
 
 /* ---- the menu */
 const box=document.createElement('div');box.id='rmenu';box.className='glass';
 box.innerHTML=`<button class="rx" aria-label="Close">×</button><h4>Start radio</h4><div class="rsub"></div>
-<button class="ropt" data-t="artist">Artist<small>Songs by this artist, mainly from the same era</small></button>
-<button class="ropt" data-t="mixed">Mixed<small>Similar songs in the genre, the artist and similar artists</small></button>
-<button class="ropt" data-t="era">Era<small>Songs from related years: classic, medium or new</small></button>
+<button class="ropt" data-t="artist">Artist<small>Only this artist, their biggest hits first</small></button>
+<button class="ropt" data-t="mixed">Mixed<small>A few songs by this artist, plus hits by similar artists</small></button>
+<button class="ropt" data-t="era">Era<small>Hit songs from the same time: classic, medium or new</small></button>
 <div class="eras">
  <button data-e="same">Same era<small>as this song</small></button>
  <button data-e="classic">Classic<small>${Y0-12} or older</small></button>
@@ -161,6 +166,6 @@ box.addEventListener('click',e=>{
 });
 
 /* the dock button and the button on each queue row call these; both end up in the same menu */
-window.radioFrom=async function(i){const t=queue[i];if(t)await askMode(t,i)};
+window.radioFrom=async function(i){const t=queue[i];if(t)await askMode(t,i)};   /* the only place that shows the menu */
 $('radio').onclick=()=>queue.length&&window.radioFrom(idx);
 })();
