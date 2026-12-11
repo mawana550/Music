@@ -36,9 +36,24 @@ const SILENT = (() => {
   return 'data:audio/wav;base64,' + btoa(s);
 })();
 
+/* ---- smooth volume engine ----
+   Phones such as iPhones ignore audio.volume, so a catalog fade would be a hard cut there. On those devices the audio tag is routed through a
+   Web Audio GainNode instead, and the whole fade curve is scheduled in advance (sample-accurate, even with the screen off).
+   Everywhere else audio.volume works and is used. Needs the music host to allow CORS; if it does not, we quietly go back to plain audio. */
+const volOK = (() => { try { const e = EL[0]; e.volume = 0.5; const ok = Math.abs(e.volume - 0.5) < 0.01; e.volume = 1; return ok; } catch (err) { return false; } })();
+const GAINKEY = 'adjCatGain', NOCORS = 'adjCatNoCors';
+const gainOn = () => store.get(GAINKEY) !== '0';
+let XC = null;
+function gctx() {
+  if (!XC) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null; try { XC = new C(); } catch (e) { return null; } }
+  if (XC.state !== 'running') { try { XC.resume(); } catch (e) {} }
+  return XC;
+}
+
 /* iOS only lets an audio tag start later if one tap has "unlocked" it: play a silent clip on the first touch. */
 let unlocked = false;
 function unlock() {
+  if (!volOK && gainOn()) gctx();                                /* the context must be resumed inside a tap */
   if (unlocked) return;
   unlocked = true;
   EL.forEach(e => {
@@ -167,11 +182,36 @@ function hybrid(i) {
   ['loadVideoById', 'playVideo', 'pauseVideo', 'stopVideo', 'seekTo', 'getCurrentTime', 'getDuration', 'getPlayerState', 'setVolume', 'setPlaybackRate', 'getPlaybackRate', 'getVideoData']
     .forEach(k => { const f = p[k]; o[k] = typeof f === 'function' ? f.bind(p) : () => undefined; });
   let cat = false, vid = '', pend = 0, vol = 100, played = false;
+  let src = null, gain = null, rampEnd = 0;
+  const wantGain = () => !volOK && gainOn();
+  const ramping = () => performance.now() < rampEnd;
+  function hook() {                                             /* called once a CORS-clean file has loaded */
+    if (src || !wantGain() || el.crossOrigin !== 'anonymous') return;
+    const c = gctx(); if (!c || c.state !== 'running') return;  /* a suspended context would make the song silent: stay on plain audio */
+    try { src = c.createMediaElementSource(el); gain = c.createGain(); gain.gain.value = Math.max(0, Math.min(1, vol / 100)); src.connect(gain); gain.connect(c.destination); el.volume = 1; }
+    catch (e) { src = gain = null; }
+  }
+  /* dir 0 = this deck fades out, 1 = fades in. dur seconds, starting delay seconds from now. */
+  p.__ramp = function (dir, dur, delay) {
+    if (!gain || !cat || !XC) return false;
+    const n = 96, curve = new Float32Array(n), t = XC.currentTime + Math.max(0.005, delay || 0);
+    for (let k = 0; k < n; k++) { const u = k / (n - 1) * Math.PI / 2; curve[k] = Math.pow(dir ? Math.sin(u) : Math.cos(u), 1.5); }
+    try {
+      gain.gain.cancelScheduledValues(XC.currentTime);
+      gain.gain.setValueAtTime(dir ? 0 : 1, XC.currentTime);
+      gain.gain.setValueAtTime(dir ? 0 : 1, t);
+      gain.gain.setValueCurveAtTime(curve, t, Math.max(0.1, dur));
+      gain.gain.setValueAtTime(dir ? 1 : 0, t + Math.max(0.1, dur) + 0.001);
+      rampEnd = performance.now() + ((delay || 0) + dur) * 1000 + 80;
+      return true;
+    } catch (e) { return false; }
+  };
   try { el.preservesPitch = el.webkitPreservesPitch = false; } catch (e) {}                 /* scratch / brake effects change the pitch, as they do on YouTube */
   /* a deck is heard only when it is the playing song or the one fading in: the one being prepared in the background stays silent */
   const sound = () => P[active] === p || !!(fd && P[fd.inn] === p);
   const clear = () => {
-    cat = false; p.__cat = false; played = false; pend = 0; el.dataset.kind = '';
+    cat = false; p.__cat = false; played = false; pend = 0; el.dataset.kind = ''; rampEnd = 0;
+    if (gain) { try { gain.gain.cancelScheduledValues(XC.currentTime); gain.gain.setValueAtTime(1, XC.currentTime); } catch (e) {} }
     try { el.pause(); } catch (e) {}
     if (el.getAttribute('src')) { el.removeAttribute('src'); try { el.load(); } catch (e) {} }
     art(i, '');
@@ -194,6 +234,7 @@ function hybrid(i) {
     el.dataset.kind = 'catalog';
     el.muted = !sound();
     try { el.volume = Math.max(0, Math.min(1, vol / 100)); el.playbackRate = 1; } catch (e) {}
+    if (wantGain() && !src && store.get(NOCORS) !== '1') el.crossOrigin = 'anonymous'; else if (!src) el.removeAttribute('crossorigin');
     el.src = m.url;
     art(i, id);
     const pr = el.play(); if (pr && pr.catch) pr.catch(() => {});
@@ -206,15 +247,26 @@ function hybrid(i) {
   p.getCurrentTime = function () { return cat ? (el.currentTime || 0) : o.getCurrentTime(); };
   p.getDuration = function () { return cat ? (isFinite(el.duration) ? el.duration : 0) : o.getDuration(); };
   p.getPlayerState = function () { return cat ? state() : o.getPlayerState(); };
-  p.setVolume = function (v) { vol = v; try { el.volume = Math.max(0, Math.min(1, v / 100)); } catch (e) {} return o.setVolume(v); };   /* phones such as iPhones ignore it for audio, as for YouTube */
+  p.setVolume = function (v) {
+    vol = v;
+    if (gain) { if (!ramping()) { try { gain.gain.cancelScheduledValues(XC.currentTime); gain.gain.setTargetAtTime(Math.max(0, Math.min(1, v / 100)), XC.currentTime, 0.02); } catch (e) {} } }
+    else { try { el.volume = Math.max(0, Math.min(1, v / 100)); } catch (e) {} }
+    return o.setVolume(v);
+  };   /* phones such as iPhones ignore it for audio, as for YouTube */
   p.setPlaybackRate = function (r) { if (cat) { try { el.playbackRate = r; } catch (e) {} } return o.setPlaybackRate(r); };
   p.getPlaybackRate = function () { return cat ? el.playbackRate : o.getPlaybackRate(); };
   p.getVideoData = function () { return cat ? { video_id: vid } : o.getVideoData(); };
 
-  el.addEventListener('loadedmetadata', () => { if (cat && pend > 0) { try { el.currentTime = pend; } catch (e) {} pend = 0; } });
+  el.addEventListener('loadedmetadata', () => { if (cat) hook(); if (cat && pend > 0) { try { el.currentTime = pend; } catch (e) {} pend = 0; } });
   el.addEventListener('playing', () => { if (!cat) return; played = true; if (fd && P[fd.inn] === p) fd.innPlaying = true; });
   el.addEventListener('error', () => {
-    if (!cat || !el.getAttribute('src')) return;                /* the catalog file did not play: the same song from YouTube, from the same spot */
+    if (!cat || !el.getAttribute('src')) return;
+    if (el.crossOrigin === 'anonymous' && !src) {               /* the music host does not allow CORS: remember it and load the same file the plain way */
+      try { localStorage.setItem(NOCORS, '1'); } catch (e) {}
+      const at0 = el.currentTime || pend || 0, u = el.getAttribute('src'); el.removeAttribute('crossorigin'); pend = at0; el.src = u;
+      const pr = el.play(); if (pr && pr.catch) pr.catch(() => {}); return;
+    }
+    /* the catalog file did not play: the same song from YouTube, from the same spot */
     const id = vid, at = el.currentTime || pend || 0;
     bad.add(id); matches.set(id, false); clear(); refreshDl();
     say2('The catalog copy did not play. Using YouTube.');
@@ -257,6 +309,15 @@ function swapIn(t) {
     return r;
   };
 }
+try {                                                           /* Settings: only offered where audio.volume does not work (iPhone / iPad) */
+  const host = document.getElementById('shSet');
+  if (host && !volOK) {
+    const l = document.createElement('label'); l.style.cssText = 'display:block;margin-top:10px;font-size:13px';
+    l.innerHTML = '<input type="checkbox" id="catGain"> Smooth volume fades for catalog songs (turn off if songs go silent with the screen locked)';
+    host.appendChild(l); const cb = l.querySelector('input'); cb.checked = gainOn();
+    cb.onchange = () => { try { localStorage.setItem(GAINKEY, cb.checked ? '1' : '0'); } catch (e) {} };
+  }
+} catch (e) {}
 try { loadCatalog(); } catch (e) {}                             /* start loading the catalog index now, so the first songs are already known */
 
 /* ---------------------------------------------------------------- download buttons: only for songs that are in the catalog */
