@@ -6,3 +6,10 @@ body.catplay #bDJ,body.catplay #mans,body.catplay #djs,body.catplay #mixmk{displ
 /* the round Download button on the player: only visible while the current song is in the catalog */
 #box .dl-btn:not(.show){display:none!important}
 .acts .dlbtn svg{width:16px;height:16px}
+
+/* the blue wash over the video: the browser's text-selection highlight landing on the video decks (a stray tap, drag or double-click selects them).
+   Nothing in the player is meant to be selectable, so selection is switched off there and its highlight is made invisible. */
+#box,#box *,.vwrap,.vwrap *,#dA,#dB,.catart,#poster,#pbg{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+#box ::selection,.vwrap ::selection,#dA::selection,#dB::selection,.catart::selection{background:transparent;color:inherit}
+#box ::-moz-selection,.vwrap ::-moz-selection{background:transparent}
+.vwrap iframe,.catart{-webkit-user-drag:none;outline:none}
