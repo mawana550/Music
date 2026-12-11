@@ -8,7 +8,8 @@
   "dependencies": {
     "@distube/ytdl-core": "^4.14.4",
     "cors": "^2.8.5",
-    "express": "^4.18.2"
+    "express": "^4.18.2",
+    "youtubei.js": "^10.5.0"
   },
   "engines": {
     "node": ">=18"
