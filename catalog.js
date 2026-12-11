@@ -12,7 +12,7 @@
 (() => {
 'use strict';
 
-const DIR = 'cat/';
+let DIR = 'cat/';                                               /* where featured.json / artists.json / shard-N.json live: cat/ if it exists, otherwise next to index.html */
 const AUD = 'https://www.howwe.ug/_fxs_/_upls_/_sngs_/';
 const aurl = u => /^https?:/.test(u) ? u : AUD + u;
 const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } } };
@@ -61,15 +61,22 @@ function clean(s) { return String(s || '').replace(/\s*[\(\[].*?[\)\]]/g, '').re
 const byTok = new Map();                                        /* first word of an artist's name -> artists */
 let catalogP = null;
 function loadCatalog() {
-  return catalogP || (catalogP = Promise.all([
-    fetch(DIR + 'featured.json').then(r => { if (!r.ok) throw 0; return r.json(); }),
-    fetch(DIR + 'artists.json').then(r => { if (!r.ok) throw 0; return r.json(); }),
-  ]).then(([feat, arts]) => {
-    const add = a => { if (!a.at.length) return; const k = a.at[0]; (byTok.get(k) || byTok.set(k, []).get(k)).push(a); };
-    feat.forEach(f => add({ n: f.n, at: toks(f.n), feat: true, raw: f.t }));                   /* songs come with the file */
-    arts.forEach(([id, n], i) => add({ n, at: toks(n), id, shard: Math.floor(i / 1000), raw: null }));   /* songs load from a shard when needed */
-    return true;
-  }).catch(() => { catalogP = null; return null; }));
+  return catalogP || (catalogP = (async () => {
+    for (const d of ['cat/', '']) {                                                  /* the files are found in cat/ or, if they are not there, next to index.html */
+      try {
+        const [fr, ar] = await Promise.all([fetch(d + 'featured.json'), fetch(d + 'artists.json')]);
+        if (!fr.ok || !ar.ok) continue;
+        const feat = await fr.json(), arts = await ar.json();
+        if (!Array.isArray(feat) || !Array.isArray(arts)) continue;                  /* a server that answers every URL with a web page */
+        DIR = d;
+        const add = a => { if (!a.at.length) return; const k = a.at[0]; (byTok.get(k) || byTok.set(k, []).get(k)).push(a); };
+        feat.forEach(f => add({ n: f.n, at: toks(f.n), feat: true, raw: f.t }));                   /* songs come with the file */
+        arts.forEach(([id, n], i) => add({ n, at: toks(n), id, shard: Math.floor(i / 1000), raw: null }));   /* songs load from a shard when needed */
+        return true;
+      } catch (e) {}
+    }
+    catalogP = null; return null;
+  })());
 }
 const shards = new Map();
 function shard(n) {
@@ -83,25 +90,36 @@ async function songsOf(a) {
   }
   return a.tr;
 }
+/* a catalog copy that is a remix / live / teaser... is only wanted when the YouTube song says so too */
+const VER = /\b(remix|version|live|acoustic|extract|teaser|performance|instrumental|slowed|sped|reggae|rnb)\b/i;
 /* best catalog song for a title and artist, or null. Both must line up: the artist's name, and most of the title. */
 async function findInCatalog(song, art, text) {
   const qa = toks(art), full = new Set(toks(song + ' ' + art + ' ' + text));
   const qs = toks(song).filter(w => !qa.includes(w));
   if (!qs.length) return null;
+  const wantVer = VER.test(song + ' ' + text);
+  const best = async (list, min) => {
+    let b = null, bs = 0, ba = -9;
+    for (const a of list) {
+      let tr; try { tr = await songsOf(a); } catch (e) { continue; }
+      for (const c of tr) {
+        const inter = qs.filter(w => c.tt.includes(w)).length;
+        const extra = c.tt.filter(w => !full.has(w)).length;       /* words in the catalog title that the YouTube song does not have */
+        const score = inter / (qs.length + extra);
+        const adj = score - (VER.test(c.title) !== wantVer ? 0.08 : 0);   /* the original beats its remix (and the other way round) */
+        if (score >= min && adj > ba) { ba = adj; bs = score; b = c; }
+      }
+    }
+    return b;
+  };
+  /* 1. every word of the catalog artist's name appears in the YouTube title / channel */
   const cand = new Set();
   full.forEach(w => (byTok.get(w) || []).forEach(a => { if (a.at.every(x => full.has(x))) cand.add(a); }));
-  const list = [...cand].sort((a, b) => (b.feat - a.feat) || (b.at.length - a.at.length)).slice(0, 8);
-  let best = null, bs = 0;
-  for (const a of list) {
-    let tr; try { tr = await songsOf(a); } catch (e) { continue; }
-    for (const c of tr) {
-      const inter = qs.filter(w => c.tt.includes(w)).length;
-      const extra = c.tt.filter(w => !full.has(w)).length;       /* words in the catalog title that the YouTube song does not have */
-      const score = inter / (qs.length + extra);
-      if (score > bs) { bs = score; best = c; }
-    }
-  }
-  return bs >= 0.6 ? best : null;
+  let hit = await best([...cand].sort((a, b) => (b.feat - a.feat) || (b.at.length - a.at.length)).slice(0, 8), 0.6);
+  if (hit || !qa.length) return hit;
+  /* 2. YouTube writes "Sheebah", the catalog says "Sheebah Karungi": the YouTube artist is part of the catalog name. Stricter on the title. */
+  const part = (byTok.get(qa[0]) || []).filter(a => qa.every(x => a.at.includes(x))).sort((a, b) => (b.feat - a.feat) || (a.at.length - b.at.length)).slice(0, 6);
+  return best(part, 0.85);
 }
 
 const matches = new Map();                                      /* YouTube id -> {url,title,artist} or false (not in the catalog) */
@@ -164,6 +182,7 @@ function load(i, at) {
     if (my !== tok || !on) return;
     if (!m) return toYouTube(at);                               /* not in the catalog (or it could not load): YouTube plays it */
     try { onTrack(); } catch (e) {}
+    try { if (window.djPickNext) window.djPickNext(); } catch (e) {}   /* artist lock / artist spacing for the song that follows */
     render();
     A.dataset.kind = 'catalog';
     try { A.volume = 1; } catch (e) {}
@@ -274,6 +293,7 @@ function commitCross() {                                        /* the next song
   x.c0 = x.inn.currentTime || 0;
   A = x.inn; idx = x.ni; tok++;
   try { onTrack(); } catch (e) {}
+  try { if (window.djPickNext) window.djPickNext(); } catch (e) {}
   render(); warm();
   if (radioOn && queue.length - idx <= 4 && !extending) { try { extendRadio(); } catch (e) {} }
   if (!A.paused) { paused = false; syncIcons(); }
