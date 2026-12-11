@@ -429,6 +429,7 @@ window.onTrack=function(){
 const _lf=window.limitFor;
 window.limitFor=function(d,s,i){
   let L=_lf.call(this,d,s,i);
+  try{if(typeof strictLen==='function'&&strictLen())return Math.min(d,L)}catch(e){}   /* set time is strict: taste may not lengthen or shorten it */
   try{if(djOn&&L<d){const t=queue.find(q=>q.id===deckVid[i]);if(t){const sc=score(taste(),t);
     if(sc>=3)return d;                                  
     if(sc>=1.5)L=L+30;                                  
