@@ -115,6 +115,8 @@ function score(c,sn,sp,ctx){
   else if(ctx.rel.has(n.ak))s+=2+Math.min(1.5,ctx.rel.get(n.ak)*.5);
   /* where it came from */
   if(c.src==='ytm'){s+=4-Math.min(4,(c.pos||0)/12);if(/UGC/.test(c.type||''))s-=1.5}
+  /* hits first: songs from the "most viewed" searches get a bonus that fades with their position (up to +2) */
+  if(c.hp!=null&&(c.src==='artist'||c.src==='related'||c.src==='genre'))s+=Math.max(0,2-c.hp/10);
   /* region (only when we know both sides) */
   if(ctx.rc&&c.chId&&ctx.countries[c.chId]){const k=ctx.countries[c.chId];s+=k===ctx.rc?1.5:(AFR.includes(k)&&AFR.includes(ctx.rc)?0:-2.5)}
   s-=Math.abs(energy((c.title||'')+' '+(c.ch||''))-sp.en)*1.5;
@@ -126,7 +128,7 @@ function score(c,sn,sp,ctx){
 /* picks the best songs, but never the same artist back to back, and at most 2 per artist (a few more for the seed artist) */
 function arrange(pool,n,sn){
   const sorted=[...pool].sort((a,b)=>b.score-a.score),good=sorted.filter(c=>c.score>=1);
-  const rest=[...(good.length>=Math.min(n,12)?good:sorted.filter(c=>c.score>=-.5))],out=[],cnt={},cap=a=>a===sn.ak?Math.max(3,Math.round(n*.2)):2;
+  const rest=[...(good.length>=Math.min(n,12)?good:sorted.filter(c=>c.score>=-.5))],out=[],cnt={},cap=a=>a===sn.ak?Math.max(3,Math.round(n*.12)):2;   /* Mixed radio: only a few songs by the seed artist (about 5 in 40), the rest are similar artists */
   while(out.length<n&&rest.length){
     const recent=out.slice(-3).map(c=>c.n.ak);
     let i=rest.findIndex(c=>(cnt[c.n.ak]||0)<cap(c.n.ak)&&!recent.includes(c.n.ak));
@@ -190,7 +192,7 @@ async function apiCandidates(sn,m,sp,ext,st){
   const ranked=[...freq.entries()].sort((a,b)=>b[1]-a[1]).map(e=>e[0]).filter(a=>!st.relUsed.has(a)).slice(0,3);
   ranked.forEach(a=>st.relUsed.add(a));
   const rel=(await Promise.all(ranked.map(a=>search(vary(a+' songs'),15,'viewCount').catch(()=>[])))).flat();
-  const tag=(l,src)=>l.map(t=>({...t,src}));
+  const tag=(l,src)=>l.map((t,i)=>({...t,src,hp:i}));            /* hp = position in a "most viewed first" search: low = bigger hit */
   let extra=[];
   if(LKc&&LKc.on&&LKc.classic){                                        /* classic radio: the artist's older songs, one newer song, and similar classic artists */
     const g=sp.genres[0]||'',yr=new Date().getFullYear();
@@ -258,9 +260,10 @@ async function radioPoolV2(seed,m,ext){
     st.ranked.forEach(c=>{c.score=score(c,sn,st.sp,{rel:st.rel,rc:st.rc,countries:{}})});    /* re-rank now that related artists are known */
     out=take();
   }
-  if(out.length<Math.min(want,15)&&st.sp.genres[0]&&!st.genreDone){            /* still thin: one style-anchored search, same strict filters */
-    st.genreDone=true;const g=st.sp.genres[0],R=CTRY[st.rc];
-    await ingest((await search(g+' '+(R?R[1]+' ':'')+'songs like '+sn.art,25).catch(()=>[])).map(t=>({...t,src:'genre'})),st,sn,st.sp,m,cfg);
+  if(out.length<Math.min(want,15)&&!st.genreDone){                             /* still thin: "songs like this artist", most viewed first (genre and country added when known), same strict filters */
+    st.genreDone=true;const g=st.sp.genres[0]||'',R=CTRY[st.rc];
+    const q=(g+' '+(R?R[1]+' ':'')+'songs like '+sn.art).replace(/\s+/g,' ').trim();
+    await ingest((await search(q,25,'viewCount').catch(()=>[])).map((t,i)=>({...t,src:'genre',hp:i})),st,sn,st.sp,m,cfg);
     out=take();
   }
   if(out.length<Math.min(want,10)&&OLD&&st.stage<3){                  /* last resort: the previous radio, but through the same filters */
