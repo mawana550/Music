@@ -15,12 +15,31 @@
 'use strict';
 const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 
+function serverBase(){
+  const c=store.get('adjMp3Server');if(c)return c.replace(/\/$/,'');
+  if(/^(localhost|127\.0\.0\.1)$|onrender\.com$/.test(location.hostname)||location.port==='3000')return location.origin;
+  return'https://music-ylss.onrender.com';
+}
+/* Settings -> "Test the audio server": asks the server what it can do and shows the answer on screen */
+async function runCheck(){
+  const say2=(m,ms)=>{try{say(m,[],ms||15000)}catch(e){alert(m)}};
+  say2('Testing the audio server… (can take up to 30 seconds)',30000);
+  try{
+    const ctl=new AbortController();setTimeout(()=>ctl.abort(),40000);
+    const r=await fetch(serverBase()+'/api/stream/check?videoId=dQw4w9WgXcQ',{signal:ctl.signal,cache:'no-store'});
+    if(!r.ok)throw new Error('server answered '+r.status+' (the new server files are probably not deployed)');
+    const c=await r.json();
+    say2(c.verdict+'  '+c.resolvers.map(x=>x.name+': '+(x.ok?'ok':(x.error||'failed'))).join(' | '),25000);
+  }catch(e){say2('Could not test: '+(e.message||'cannot reach the server'),12000)}
+}
+
 /* ---------------------------------------------------------------- engine choice */
 const ENGINE=store.get('adjEngine')==='yt'?'yt':'stream';
 const engineSetting=()=>{try{
   const host=document.getElementById('shSet');if(!host)return;
   const d=document.createElement('div');d.style.cssText='margin-top:12px;font-size:13px';
   d.innerHTML='<label>Audio engine: <select id="engSel" style="margin-left:6px"><option value="stream">Direct audio decks (crossfade, EQ, lock screen)</option><option value="yt">YouTube player (old)</option></select></label><small style="display:block;opacity:.6;margin-top:3px">Reload the page after changing.</small>';
+  const tb=document.createElement('button');tb.textContent='Test the audio server';tb.style.cssText='margin-top:8px;display:block';tb.onclick=runCheck;d.appendChild(tb);
   host.appendChild(d);const s=d.querySelector('select');s.value=ENGINE;s.onchange=()=>{store.set('adjEngine',s.value);try{say('Audio engine changed. Refreshing…',[],3000)}catch(e){}setTimeout(()=>refresh(),800)};
 }catch(e){}};
 /* one tap to switch: "YouTube video" (old player, shows the music video) <-> "Audio decks" (crossfades, EQ, lock screen). The queue and position are saved, so the page reloads where you were. */
@@ -44,11 +63,7 @@ if(ENGINE==='yt'){
 }
 window.__streamEngine=true;
 
-const SERVER=(()=>{
-  const c=store.get('adjMp3Server');if(c)return c.replace(/\/$/,'');
-  if(/^(localhost|127\.0\.0\.1)$|onrender\.com$/.test(location.hostname)||location.port==='3000')return location.origin;
-  return'https://music-ylss.onrender.com';
-})();
+const SERVER=serverBase();
 const streamUrl=id=>SERVER+'/api/stream?videoId='+encodeURIComponent(id);
 /* free hosting puts the server to sleep: wake it as soon as the page opens */
 try{fetch(SERVER+'/health',{mode:'no-cors',cache:'no-store'}).catch(()=>{})}catch(e){}
@@ -60,15 +75,18 @@ async function whyFailed(id){                              /* ask the server wha
     const r=await fetch(streamUrl(id),{headers:{Range:'bytes=0-1'},signal:ctl.signal,cache:'no-store'});
     if(r.ok||r.status===206)return'the audio file would not start (format or network problem)';
     let m='';try{m=(await r.json()).msg}catch(e){}
-    return'server answered '+r.status+(m?' – '+m:'');
+    let more='';
+    try{const c=await(await fetch(SERVER+'/api/stream/check?videoId='+encodeURIComponent(id),{cache:'no-store'})).json();
+      more='. '+c.verdict+' ['+c.resolvers.map(x=>x.name+': '+(x.ok?'ok':(x.error||'failed'))).join(' | ')+']'}catch(e){}
+    return'server answered '+r.status+(m?' – '+m:'')+more;
   }catch(e){return'cannot reach the music server ('+SERVER.replace(/^https?:\/\//,'')+')'}
 }
 function giveUp(pl){                                       /* songs never played: go back to the YouTube player so music still works */
   fails++;
   whyFailed(pl._vid).then(why=>{
     if(!everPlayed&&fails>=2){
-      toast('Audio decks cannot play: '+why+'. Switching to the YouTube player…',6000);
-      store.set('adjEngine','yt');setTimeout(()=>refresh(),3500);
+      toast('Audio decks cannot play: '+why+'. Switching to the YouTube player…',14000);
+      store.set('adjEngine','yt');setTimeout(()=>refresh(),12000);
     }else toast('Skipped a song: '+why,5000);
   });
 }
@@ -83,7 +101,7 @@ function refresh(){                                        /* a real refresh: fo
 }
 const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const WA_KEY='adjDeckWA';                                   /* 1 (default) = route decks through Web Audio (EQ, sample-accurate fades); 0 = plain audio tags */
-const waWanted=()=>store.get(WA_KEY)!=='0';
+const waWanted=()=>IOS?store.get(WA_KEY)==='1':store.get(WA_KEY)!=='0';      /* iPhone / iPad: opt-in, the lock screen is more reliable on plain audio tags */
 
 /* ---------------------------------------------------------------- Web Audio wiring */
 function ctxReady(){                                        /* the app's AudioContext and EQ chain (created by app.js ac()) */
@@ -278,7 +296,7 @@ try{
   const host=document.getElementById('shSet');
   if(host){
     const d=document.createElement('div');d.style.cssText='margin-top:8px;font-size:13px';
-    d.innerHTML='<label><input type="checkbox" id="deckWA"> Run the decks through the equalizer and effects (Web Audio)</label><small style="display:block;opacity:.6;margin-top:3px">Needed for smooth fades on iPhone. If songs ever go silent with the screen locked, turn this off and reload.</small>';
+    d.innerHTML='<label><input type="checkbox" id="deckWA"> Run the decks through the equalizer and effects (Web Audio)</label><small style="display:block;opacity:.6;margin-top:3px">On iPhone this is off by default (fades are then simple cuts). Turn it on for smooth fades; if songs stop or go silent, turn it off and reload.</small>';
     host.appendChild(d);const c=d.querySelector('input');c.checked=waWanted();c.onchange=()=>store.set(WA_KEY,c.checked?'1':'0');
   }
 }catch(e){}
