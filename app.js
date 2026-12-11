@@ -209,7 +209,10 @@ function stepFade(){
   const x=fd;if(!x)return;const now=Date.now();
   if(x.phase==='wait'){
     let ps=-9;try{ps=P[x.inn].getPlayerState()}catch(e){}
-    if(ps===1||ps===3||ps===5){x.phase='fade';x.t0=now;fadeEffects(x)}
+    if(ps===1||ps===3||ps===5){x.phase='fade';x.t0=now;fadeEffects(x);
+      /* catalog decks: hand the whole volume curve to Web Audio (where available) so it is sample-smooth even if timers are throttled */
+      try{const dl=Math.max(0,(x.t0-Date.now())/1000);P[x.out].__ramp&&P[x.out].__ramp(0,x.f,dl);P[x.inn].__ramp&&P[x.inn].__ramp(1,x.f,dl)}catch(e){}
+      try{window.vfxStart&&window.vfxStart(x)}catch(e){}}
     else{
       if(now-x.kick>700){x.kick=now;try{P[x.inn].playVideo()}catch(e){}}
       if(now-x.t00>6000){
@@ -220,18 +223,22 @@ function stepFade(){
     return;
   }
   const t=Math.max(0,Math.min(1,(now-x.t0)/(x.f*1000))),{out,inn}=x;
-  const te=t*t*(3-2*t);
-  let ov=100*Math.cos(te*Math.PI/2);
+  const te=t*t*(3-2*t);                    /* te eases the PICTURE only */
+  /* SOUND: one equal-power curve over the whole fade (old song glides down while the new one glides up, with no double easing).
+     The 1.5 power makes it follow how loudness is heard, so neither song seems to jump in or drop out. */
+  const SH=1.5;
+  let ov=100*Math.pow(Math.cos(t*Math.PI/2),SH);
   if(x.style==='stutter'){
     const pulses=Math.max(3,Math.round(x.f/.45)),ph=(t*pulses)%1,duty=.62-.3*t;
     if(ph>=duty)ov=0;else ov=Math.max(ov,12*(1-t));
   }
   vol(out,ov);
-  vol(inn,100*Math.sin(te*Math.PI/2));
+  vol(inn,100*Math.pow(Math.sin(t*Math.PI/2),SH));
   op(out,1-te);op(inn,te);
   if(t>=1){
     try{P[out].pauseVideo()}catch(e){}
-    op(out,0);active=inn;fading=false;pre=null;fd=null;
+    op(out,0);vol(out,0);vol(inn,100);active=inn;fading=false;pre=null;fd=null;
+    try{window.vfxEnd&&window.vfxEnd()}catch(e){}
     applyQ(P[inn]);
     setTimeout(()=>{if(running&&!fading)warmNext()},2500);
   }
@@ -399,7 +406,7 @@ function tick(){
 }
 (function startBeat(){
   setInterval(tick,200);setInterval(stepFade,40);
-  try{const w=new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),200)'],{type:'text/javascript'})));w.onmessage=tick}catch(e){}
+  try{let wn=0;const w=new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),50)'],{type:'text/javascript'})));w.onmessage=()=>{if(fd){stepFade();return}if(++wn%4===0)tick()}}catch(e){}
   document.addEventListener('visibilitychange',()=>{tick();if(!document.hidden)layoutDecks()});
 })();
 setInterval(()=>{if(running)saveQ()},10000);
