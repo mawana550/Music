@@ -7,7 +7,10 @@
    6. STRICT GENRE & TEMPERATURE LOCK: Keeps the vibe consistent.
    7. ARTIST MOOD LOCK: starting from one artist or song locks the session on that artist (energy guard still applies).
    8. CLASSIC ERA: an old starting song (year, title, channel, tags, description) switches the session to classic songs automatically.
-   9. 10-SONG SLOTS: 6 same-artist classics, 2 similar classic artists, 1 newer song by the artist, 1 tempo-matched song. */
+   9. 10-SONG SLOTS: 6 same-artist classics, 2 similar classic artists, 1 newer song by the artist, 1 tempo-matched song.
+   10. THE LOCK IS OPT-IN: only the "Artist" radio (or a single typed artist) switches it on. The Artist lock button at the bottom-left of the player turns it on/off at any time.
+       With the lock off, the same artist is never played back to back or again within the last 3 songs.
+   11. HOOKS: window.djEra / djEn / djSlots / djPickNext are used by radio.js, radiomode.js and catalog.js. */
 (()=>{
 const J=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v==null?d:v}catch(e){return d}};
 const W=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -80,11 +83,24 @@ function classicWhy(t,m){
 
 // the session lock
 const blankLK=()=>({on:false,key:'',name:'',genre:'',fams:[],classic:false,why:'',n:0,last:'',known:new Set(),pick:'',slot:'',fillAt:0,fillN:0,filling:false});
-let LK=blankLK(),seeding=false,lockEl=null;
+let LK=blankLK(),seeding=false,lockEl=null,lockBtn=null;
 const lockLive=()=>LK.on&&djOn;
+const artistOnly=()=>LK.on&&radioOn&&!!window.radioMode&&window.radioMode.type==='artist';   // the "Artist" radio: this artist's songs only, no similar artists
 const ofArtist=t=>!!LK.key&&byArt(t,LK.key);
 const pubLK=()=>LK.on?{on:true,key:LK.key,name:LK.name,genre:LK.genre,fams:LK.fams,classic:LK.classic,why:LK.why,n:LK.n,last:LK.last}:null;
-function lockUI(){if(!lockEl)return;lockEl.firstChild.textContent=LK.on?'Artist lock: '+LK.name+(LK.classic?' · Classic era ('+LK.why+')':' · all eras'):'Artist lock: off';lockEl.lastChild.style.display=LK.on?'':'none'}
+const ICON_LOCKED='<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>';
+const ICON_OPEN='<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/>';
+function lockBtnUI(){                                                       // the pop-out button at the bottom-left of the player
+  if(!lockBtn)return;
+  lockBtn.classList.toggle('on',!!LK.on);lockBtn.setAttribute('aria-pressed',LK.on?'true':'false');
+  lockBtn.querySelector('svg').innerHTML=LK.on?ICON_LOCKED:ICON_OPEN;
+  lockBtn.querySelector('span').textContent=LK.on?'Locked: '+(LK.name||'artist'):'Artist lock off';
+  lockBtn.title=LK.on?'Artist lock is ON: the radio stays with '+LK.name+' and similar songs. Tap to turn it off':'Artist lock is OFF. Tap to keep the radio on this song\'s artist';
+}
+function lockUI(){
+  try{lockBtnUI()}catch(e){}
+  if(!lockEl)return;lockEl.firstChild.textContent=LK.on?'Artist lock: '+LK.name+(LK.classic?' · Classic era ('+LK.why+')':' · all eras'):'Artist lock: off';lockEl.lastChild.style.display=LK.on?'':'none'
+}
 function clearLock(quiet){const was=LK.on;LK=blankLK();lockUI();if(was&&!quiet)say('Artist lock off',[],2500)}
 function restoreLock(l){
   LK=blankLK();
@@ -148,7 +164,7 @@ function slotPick(){
   for(let i=Math.min(queue.length,idx+12)-1;i>idx;i--)if(((T.tr||{})['yt'+queue[i].id]||0)<=-4)queue.splice(i,1);   // disliked songs still go
   if(idx+1>=queue.length)return;
   const hr=B.h[bucket()]||{},rec=J('adjRecent',[]).map(r=>r.id),ce=en(cur),cb=bpmEst(cur),ca=ak(cur).toLowerCase(),ck=songKey(cur),ra=B.recent.slice(-3);
-  const kind=SLOTS[LK.n%SLOTS.length],cand=[];
+  const kind=artistOnly()?'A':SLOTS[LK.n%SLOTS.length],cand=[];
   for(let i=idx+1;i<Math.min(queue.length,idx+1+WIN);i++){
     const t=queue[i],d=Math.abs(en(t)-ce);
     if(d>=2||songKey(t)===ck)continue;                                      // ENERGY GUARD (same rule as before) + not the song that is playing
@@ -191,7 +207,9 @@ async function fillCatalog(){
   if(!LK.on||!radioOn||LK.filling||LK.fillN>=8||Date.now()-LK.fillAt<120000)return;
   const mine=LK;LK.filling=true;LK.fillAt=Date.now();const n=LK.fillN++;
   const nm=LK.name,g=LK.genre||'',mod=['','best','top','popular','hits'][n%5];
-  const qs=LK.classic
+  const only=artistOnly();
+  const qs=only?[[nm+' '+mod+' songs',25,'viewCount'],[nm+' feat ft',20,'viewCount']]
+    :LK.classic
     ?[[nm+' '+mod+' songs',25,'viewCount'],[nm+' old school classics',20],[nm+' new song '+THIS_Y,10,'date'],['songs like '+nm+' '+g+' throwback classics '+mod,25],[g+' old school classics',20]]
     :[[nm+' '+mod+' songs',25,'viewCount'],['songs like '+nm+' '+g+' '+mod,25]];
   try{
@@ -203,6 +221,7 @@ async function fillCatalog(){
     if(LK!==mine)return;
     const cur=queue[idx]||queue[0];let fresh=0;
     l=l.filter(t=>{
+      if(only)return ofArtist(t);
       const e=eraOf(t);
       if(ofArtist(t)){if(LK.classic&&e==='new')return++fresh<=3;return true}
       return(!LK.classic||e==='old')&&genreOK(t,cur);
@@ -218,6 +237,33 @@ window.djLock={
   status(){return{on:LK.on,artist:LK.name,classic:LK.classic,why:LK.why,songsPlayed:LK.n,nextSlot:SLOTS[LK.n%SLOTS.length],lastSlotUsed:LK.slot}}
 };
 
+// ===================== HOOKS FOR radio.js / radiomode.js: they build lists with the same era and energy rules =====================
+window.djEn=en;                                    // the same energy guard everywhere
+window.djSlots=SLOTS;                              // the same 10-song pattern everywhere
+window.djEra={
+  of:eraOf,                                        // 'old' | 'new' | '?'
+  ensure:ensureEra,                                // fills in release years for ids we have not seen yet
+  year:t=>{const p=PUB[t&&t.id];return p&&p.y!=null?p.y:null},   // release year (or the first sign of one), null if unknown
+  cut:oldCut,                                      // "classic" = this year or older
+  why:(seed,m)=>classicWhy(seed,m||{}),            // '' = not classic, otherwise the reason it is
+  SLOTS
+};
+// radio and the endless queue ask for the next pick themselves while a catalog song plays (the YouTube player does it through warmNext)
+window.djPickNext=function(){try{smartPick()}catch(e){}try{tempoPick()}catch(e){}};
+
+// --- ARTIST SPACING: with the lock OFF the same artist is never played back to back or again within the last 3 songs ---
+const recentArts=()=>{const cur=queue[idx],a=cur?ak(cur).toLowerCase():'';return new Set([a,...B.recent.slice(-3)].filter(Boolean))};
+function spaceArtists(){
+  const cur=queue[idx],nx=queue[idx+1];if(!cur||!nx)return;
+  const R=recentArts(),ce=en(cur);
+  if(!R.has(ak(nx).toLowerCase()))return;                                   // next song is already a different artist
+  for(let i=idx+2;i<Math.min(queue.length,idx+16);i++){
+    const t=queue[i];
+    if(R.has(ak(t).toLowerCase())||Math.abs(en(t)-ce)>=2)continue;           // different artist AND no slow-to-fast clash
+    const[m]=queue.splice(i,1);queue.splice(idx+1,0,m);return;
+  }
+}
+
 // --- GENRE & TEMPERATURE BOUNCER ---
 const isGospel = t => /gospel|worship|praise|christian|jesus/i.test((t?.title||'') + ' ' + (t?.ch||''));
 const isAmapiano = t => /amapiano|yanos|log drum/i.test((t?.title||'') + ' ' + (t?.ch||''));
@@ -226,7 +272,7 @@ function smartPick(){
   LK.pick='';
   if(!smartOK||pre||queue.length<3||idx+2>=queue.length)return;
   if(lockLive())return slotPick();                                       // artist lock on: the 10-song slot picker decides
-  if(radioOn)return;                                                     
+  if(radioOn)return spaceArtists();                                      // radio without a lock: just keep the artists apart
   const T=taste(),cur=queue[idx],hr=B.h[bucket()]||{},rec=J('adjRecent',[]).map(r=>r.id),ca=ak(cur);
   
   // Get the exact energy and genre of the current song
@@ -283,12 +329,15 @@ function tempoPick(){
   const curTier = tierOf(cur);
   const ce = en(cur);
   let best = -1, bd = 9;
-  
+  const R = recentArts();
+
   for(let i=idx+1;i<queue.length;i++){
     const t = queue[i];
-    
+
     // Skip if it breaks the energy rule
-    if (Math.abs(en(t) - ce) >= 2) continue; 
+    if (Math.abs(en(t) - ce) >= 2) continue;
+    // Skip an artist that just played (the tempo match must never bring the same artist back)
+    if (R.has(ak(t).toLowerCase())) continue;
 
     const d = Math.abs(tierOf(t)-curTier);
     if(d<bd){bd=d;best=i;if(d===0)break}
@@ -518,6 +567,7 @@ setInterval(()=>{
   const _pq=window.playQs;                                                // typed artist(s) / genre chips
   window.playQs=async function(qs){
     const q0=queue;let art=null;
+    window.radioMode=null;window.djRadioMode=null;                       // a typed mix is not an Artist / Era radio from an earlier press
     try{
       const l=Array.isArray(qs)?qs:[],gen=l.filter(q=>GENRES.some(g=>g[1]===q));
       const arts=l.filter(q=>!gen.includes(q)).map(q=>String(q).replace(/\s+songs?$/i,'').trim()).filter(Boolean);
@@ -534,7 +584,7 @@ setInterval(()=>{
     const q0=queue;seeding=true;
     try{await _sr.apply(this,arguments)}finally{seeding=false}
     if(queue===q0||!queue[0])return;
-    if(opt&&opt.lock===false)return clearLock(true);                      // startRadio(song,-1,{lock:false}) = general radio
+    if(!(opt&&opt.lock===true))return clearLock(true);                    // only the "Artist" radio (lock:true) locks. Mixed / Era / home / links are free radios
     let nm='';try{nm=(window.normSeed?normSeed(seed).art:names(seed).art)||names(seed).art}catch(e){}
     if(!beginLock(nm,queue[0],true,false))clearLock(true);
   };
@@ -544,10 +594,22 @@ setInterval(()=>{
   window.setQueue=function(items){if(!seeding&&LK.on)clearLock(true);return _sq2.apply(this,arguments)};
   lockEl=document.createElement('div');lockEl.style.cssText='margin-top:12px;font-size:13px;opacity:.8';
   lockEl.innerHTML='<span></span> <button type="button" style="margin-left:8px">Unlock</button>';
-  lockEl.lastChild.onclick=()=>clearLock();$('shSet').appendChild(lockEl);lockUI();
+  lockEl.lastChild.onclick=()=>clearLock();$('shSet').appendChild(lockEl);
+
+  // the Artist lock button: bottom-left corner of the player (the Download button is the mirror image at the bottom-right)
+  lockBtn=document.createElement('button');lockBtn.id='bLock';lockBtn.type='button';lockBtn.className='lk-btn';
+  lockBtn.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg><span></span>';
+  lockBtn.onclick=e=>{
+    e.preventDefault();e.stopPropagation();
+    if(LK.on)return clearLock();                                          // ON  -> OFF: the radio is free to play any similar artist
+    if(!queue[idx])return say('Play a song first, then lock on its artist.',[],3000);
+    if(!window.djLock.set())say('Could not lock on this artist.',[],3000);  // OFF -> ON: lock on the artist of the song that is playing
+  };
+  ($('box')||document.body).appendChild(lockBtn);
+  lockUI();
 }
 
-{const bd=document.createElement('small');bd.style.cssText='display:block;margin-top:14px;opacity:.55';bd.textContent='Build 11: Artist Lock, Classic Era, 10-song slots, Locked Crossfade + Pads';$('shSet').appendChild(bd)}
+{const bd=document.createElement('small');bd.style.cssText='display:block;margin-top:14px;opacity:.55';bd.textContent='Build 12: Artist lock button, 3-way radio (Artist / Mixed / Era), catalog download button';$('shSet').appendChild(bd)}
 
 ['gesturestart','gesturechange','gestureend'].forEach(t=>document.addEventListener(t,e=>e.preventDefault(),{passive:false}));
 document.addEventListener('touchmove',e=>{if(e.touches.length>1)e.preventDefault()},{passive:false});
