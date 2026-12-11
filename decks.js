@@ -21,7 +21,7 @@ const engineSetting=()=>{try{
   const host=document.getElementById('shSet');if(!host)return;
   const d=document.createElement('div');d.style.cssText='margin-top:12px;font-size:13px';
   d.innerHTML='<label>Audio engine: <select id="engSel" style="margin-left:6px"><option value="stream">Direct audio decks (crossfade, EQ, lock screen)</option><option value="yt">YouTube player (old)</option></select></label><small style="display:block;opacity:.6;margin-top:3px">Reload the page after changing.</small>';
-  host.appendChild(d);const s=d.querySelector('select');s.value=ENGINE;s.onchange=()=>{store.set('adjEngine',s.value);try{say('Audio engine changed. Reload the page to use it.',[['Reload',()=>location.reload()]],8000)}catch(e){}};
+  host.appendChild(d);const s=d.querySelector('select');s.value=ENGINE;s.onchange=()=>{store.set('adjEngine',s.value);try{say('Audio engine changed. Refreshing…',[],3000)}catch(e){}setTimeout(()=>refresh(),800)};
 }catch(e){}};
 /* one tap to switch: "YouTube video" (old player, shows the music video) <-> "Audio decks" (crossfades, EQ, lock screen). The queue and position are saved, so the page reloads where you were. */
 function engineButton(){try{
@@ -33,7 +33,7 @@ function engineButton(){try{
   b.onclick=()=>{
     store.set('adjEngine',ENGINE==='yt'?'stream':'yt');
     try{say(ENGINE==='yt'?'Switching to the audio decks…':'Switching to the YouTube player…',[],2500)}catch(e){}
-    setTimeout(()=>location.reload(),500);
+    setTimeout(()=>refresh(),500);
   };
   bar.insertBefore(b,bar.firstChild);
 }catch(e){}}
@@ -50,6 +50,37 @@ const SERVER=(()=>{
   return'https://music-ylss.onrender.com';
 })();
 const streamUrl=id=>SERVER+'/api/stream?videoId='+encodeURIComponent(id);
+/* free hosting puts the server to sleep: wake it as soon as the page opens */
+try{fetch(SERVER+'/health',{mode:'no-cors',cache:'no-store'}).catch(()=>{})}catch(e){}
+let everPlayed=false,fails=0;
+const toast=(m,ms)=>{try{say(m,[],ms||7000)}catch(e){}};
+async function whyFailed(id){                              /* ask the server what went wrong, so the message says something useful */
+  try{
+    const ctl=new AbortController();setTimeout(()=>ctl.abort(),12000);
+    const r=await fetch(streamUrl(id),{headers:{Range:'bytes=0-1'},signal:ctl.signal,cache:'no-store'});
+    if(r.ok||r.status===206)return'the audio file would not start (format or network problem)';
+    let m='';try{m=(await r.json()).msg}catch(e){}
+    return'server answered '+r.status+(m?' – '+m:'');
+  }catch(e){return'cannot reach the music server ('+SERVER.replace(/^https?:\/\//,'')+')'}
+}
+function giveUp(pl){                                       /* songs never played: go back to the YouTube player so music still works */
+  fails++;
+  whyFailed(pl._vid).then(why=>{
+    if(!everPlayed&&fails>=2){
+      toast('Audio decks cannot play: '+why+'. Switching to the YouTube player…',6000);
+      store.set('adjEngine','yt');setTimeout(()=>refresh(),3500);
+    }else toast('Skipped a song: '+why,5000);
+  });
+}
+function refresh(){                                        /* a real refresh: forget cached files first so the newest version loads */
+  const go=()=>{try{location.reload()}catch(e){location.href=location.href}};
+  try{
+    Promise.all([
+      navigator.serviceWorker?navigator.serviceWorker.getRegistrations().then(rs=>Promise.all(rs.map(r=>r.unregister()))):0,
+      window.caches?caches.keys().then(ks=>Promise.all(ks.map(k=>caches.delete(k)))):0
+    ]).then(go,go);setTimeout(go,1500);
+  }catch(e){go()}
+}
 const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const WA_KEY='adjDeckWA';                                   /* 1 (default) = route decks through Web Audio (EQ, sample-accurate fades); 0 = plain audio tags */
 const waWanted=()=>store.get(WA_KEY)!=='0';
@@ -111,7 +142,7 @@ class StreamPlayer{
   _bind(){
     const el=this.el;
     el.addEventListener('loadedmetadata',()=>{if(this._start>0){try{el.currentTime=this._start}catch(e){}}this._start=0});
-    el.addEventListener('playing',()=>{if(!this._vid)return;this._started=true;this._tries=0;keepAlive();this._fire(1);sync()});
+    el.addEventListener('playing',()=>{if(!this._vid)return;this._started=true;this._tries=0;everPlayed=true;fails=0;clearTimeout(this._wd);keepAlive();this._fire(1);sync()});
     el.addEventListener('pause',()=>{if(this._vid&&this._started&&!el.ended)this._fire(2);sync()});
     el.addEventListener('ended',()=>{if(this._vid)this._fire(0)});
     el.addEventListener('waiting',()=>{if(this._vid&&this._started&&!el.paused)this._fire(3)});
@@ -122,7 +153,7 @@ class StreamPlayer{
         this._tries++;const id=this._vid,at=this._started?el.currentTime:this._start,play=!el.paused||!this._cued;
         setTimeout(()=>{if(this._vid!==id)return;this._start=at;el.src=streamUrl(id)+'&r='+Date.now();if(play)this._play()},600);return;
       }
-      this._err=1;this._fire(-1);
+      this._err=1;this._fire(-1);clearTimeout(this._wd);giveUp(this);
       try{this.ev.onError&&this.ev.onError({data:150,target:this})}catch(e){}
     });
   }
@@ -135,7 +166,11 @@ class StreamPlayer{
     el.src=streamUrl(id);
     try{this._art.style.backgroundImage='url(https://i.ytimg.com/vi/'+id+'/hqdefault.jpg)'}catch(e){}
     wire(this);
-    if(play)this._play();
+    clearTimeout(this._wd);
+    if(play){                                              /* never started within 30 s (server asleep / blocked)? treat it as an error */
+      this._play();const id2=id;
+      this._wd=setTimeout(()=>{if(this._vid===id2&&!this._started&&!this._err){this._tries=9;el.dispatchEvent(new Event('error'))}},30000);
+    }
   }
   /* ---- YT.Player API ---- */
   loadVideoById(a,b){const o=a&&typeof a==='object'?a:{videoId:a,startSeconds:b};this._load(o.videoId,o.startSeconds,true)}
