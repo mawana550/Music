@@ -264,6 +264,27 @@ function spaceArtists(){
   }
 }
 
+// --- VIBE PICK: the next song for a radio WITHOUT the artist lock. Looks at the next 40 songs and takes the one that fits the playing song best:
+//     energy (a slow song never jumps to a banger), BPM, your taste, the time of day and the artist spacing. The radio list order (hits first) is only a small tie-breaker.
+function vibePick(){
+  const cur=queue[idx];if(!cur)return;
+  const T=taste(),hr=B.h[bucket()]||{},rec=J('adjRecent',[]).map(r=>r.id),R=recentArts(),ce=en(cur),cb=bpmEst(cur),ck=songKey(cur);
+  for(let i=Math.min(queue.length,idx+12)-1;i>idx;i--)if(((T.tr||{})['yt'+queue[i].id]||0)<=-4)queue.splice(i,1);   // songs you disliked still go
+  if(idx+1>=queue.length)return;
+  let best=-1,bs=-1e9;
+  for(let i=idx+1;i<Math.min(queue.length,idx+1+WIN);i++){
+    const t=queue[i],d=Math.abs(en(t)-ce);
+    if(d>=2||songKey(t)===ck)continue;                                       // ENERGY GUARD + not the song that is playing
+    let sc=score(T,t)+Math.min(3,(hr[ak(t)]||0)*.4)-(rec.includes(t.id)?3:0);
+    sc-=d*5+Math.abs(bpmEst(t)-cb)/20;                                       // 1 energy step = 5 points, 20 BPM = 1 point
+    sc-=(i-idx-1)*.08;                                                       // list order (hits first) as a gentle tie-breaker
+    if(R.has(ak(t).toLowerCase()))sc-=12;                                    // same artist as the last songs: only if nothing else fits
+    sc+=Math.random()*1.2;
+    if(sc>bs){bs=sc;best=i}
+  }
+  if(best>idx+1){const[t]=queue.splice(best,1);queue.splice(idx+1,0,t)}
+}
+
 // --- GENRE & TEMPERATURE BOUNCER ---
 const isGospel = t => /gospel|worship|praise|christian|jesus/i.test((t?.title||'') + ' ' + (t?.ch||''));
 const isAmapiano = t => /amapiano|yanos|log drum/i.test((t?.title||'') + ' ' + (t?.ch||''));
@@ -272,7 +293,7 @@ function smartPick(){
   LK.pick='';
   if(!smartOK||pre||queue.length<3||idx+2>=queue.length)return;
   if(lockLive())return slotPick();                                       // artist lock on: the 10-song slot picker decides
-  if(radioOn)return spaceArtists();                                      // radio without a lock: just keep the artists apart
+  if(radioOn)return vibePick();                                          // radio without a lock: pick by vibe (energy + BPM + taste), artists kept apart
   const T=taste(),cur=queue[idx],hr=B.h[bucket()]||{},rec=J('adjRecent',[]).map(r=>r.id),ca=ak(cur);
   
   // Get the exact energy and genre of the current song
@@ -324,6 +345,7 @@ window.tierOf=tierOf;window.bpmEst=bpmEst;   /* bpmEst is used by Manual DJ's SY
 function tempoPick(){
   if(!djOn||!smartOK||pre||queue.length<3||idx+1>=queue.length)return;
   if(lockLive())return lockedTempo();                                    // never overwrite a slot pick with an outside artist
+  if(radioOn)return;                                                      // vibePick already matched energy + BPM for the radio
   
   const cur = queue[idx];
   const curTier = tierOf(cur);
