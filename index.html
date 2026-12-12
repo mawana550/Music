@@ -142,6 +142,7 @@
   <select id="fx" style="display:none"><option value="blend">Smooth blend only</option></select>
 
   <label><input type="checkbox" id="sugg" checked> Suggest playing a song longer before it mixes out</label>
+  <label><input type="checkbox" id="strictlen" checked> Always stop at the set time (your taste and loved songs cannot make a song longer)</label>
   <label><input type="checkbox" id="lovefull" checked> Loved songs always play in full</label>
   <label><input type="checkbox" id="smart" checked> Smart intro skip</label>
   <label>Skip video intros <input id="vidskip" type="number" value="8" min="0" max="40">s</label>
@@ -164,6 +165,7 @@
 <script src="manual.js"></script>
 <script src="catalog.js"></script>
 <script src="transitions.js"></script>
+<script src="pip.js"></script>
 <script src="discover.js"></script>
 <script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));</script>
 <script src="https://accounts.google.com/gsi/client" async></script>
