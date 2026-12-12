@@ -422,12 +422,7 @@ const PANEL = document.createElement('section'); PANEL.id = 'dscPanel'; PANEL.cl
 PANEL.innerHTML = '<div class="dsc-ring"></div><div class="dsc-pin" id="dscPanelIn"></div>';
 const ORB = document.createElement('button'); ORB.id = 'dscOrb'; ORB.type = 'button';
 ORB.setAttribute('aria-label', 'Discover');
-ORB.innerHTML = `<span class="bezel-groove"><span class="keycap"><span class="vinyl-texture"></span>
-  <svg class="icon-3d" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="dWhite" x1="25" y1="20" x2="175" y2="180" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#ffffff"/><stop offset="50%" stop-color="#ececef"/><stop offset="100%" stop-color="#d2d2d8"/></linearGradient></defs>
-  <g fill="url(#dWhite)"><path d="M 148.6 74.5 A 55 55 0 1 1 124.2 50.8 L 118.4 61.3 A 43 43 0 1 0 138.1 80.5 Z"/><polygon points="100,26 91,49 109,49"/><polygon points="100,174 91,151 109,151"/><polygon points="26,100 49,91 49,109"/><polygon points="174,100 151,91 151,109"/>
-  <path d="M 65.5 89.5 A 36 36 0 0 1 89.5 65.5 L 92.2 74.2 A 27 27 0 0 0 74.2 92.2 Z"/><path d="M 76.5 93.0 A 24.5 24.5 0 0 1 93.0 76.5 L 95.6 85.0 A 15.8 15.8 0 0 0 85.0 95.6 Z"/><path d="M 134.5 110.5 A 36 36 0 0 1 110.5 134.5 L 107.8 125.8 A 27 27 0 0 0 125.8 107.8 Z"/><path d="M 123.5 107.0 A 24.5 24.5 0 0 1 107.0 123.5 L 104.4 115.0 A 15.8 15.8 0 0 0 115.0 104.4 Z"/>
-  <path fill-rule="evenodd" clip-rule="evenodd" d="M 124 76 L 109.5 109.5 L 76 124 L 90.5 90.5 Z M 100 92.5 A 7.5 7.5 0 1 0 100 107.5 A 7.5 7.5 0 1 0 100 92.5 Z"/>
-  <path d="M 136 27 C 146 31, 157 38, 158 51 C 158.6 58, 155.5 64, 151.5 67.5 C 152.2 60, 150.5 52.5, 143 48.5 L 143 70.5 C 143 78.2, 136.2 84.5, 127.8 84.5 C 120.2 84.5, 114.5 79.4, 114.5 73 C 114.5 66.2, 120.8 61, 128.5 61 C 130.6 61, 132.5 61.4, 134.2 62.1 L 134.2 28.5 C 134.2 27.3, 135.1 26.6, 136 27 Z"/></g></svg></span></span>
+ORB.innerHTML = `<span class="dsc-lights" aria-hidden="true"></span><img class="dsc-ico" src="discover-icon.webp" alt="" width="256" height="256" draggable="false" decoding="async">
   <span class="o-live" hidden><i></i>LIVE <b></b></span>`;
 document.body.append(BACK, PANEL);
 $('flow').appendChild(ORB);
@@ -754,7 +749,7 @@ function addTile() {
   if (!HC || HC.querySelector('.dsc-hometile')) return;
   const p = HC.querySelector('p'); if (!p) return;
   const b = document.createElement('button'); b.className = 'dsc-hometile'; b.type = 'button';
-  b.innerHTML = `<span class="ht-orb">${I.compass}</span><span class="ht-t"><b>Discover</b><small>Live now · Top charts · Moods</small></span><span class="ht-go">${I.r}</span>`;
+  b.innerHTML = `<span class="ht-orb"><span class="dsc-lights" aria-hidden="true"></span><img class="dsc-ico" src="discover-icon.webp" alt="" width="256" height="256" draggable="false" decoding="async"></span><span class="ht-t"><b>Discover</b><small>Live now · Top charts · Moods</small></span><span class="ht-go">${I.r}</span>`;
   b.onclick = () => { $('home').classList.remove('open'); openPanel(); };
   p.after(b);
 }
