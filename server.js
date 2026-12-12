@@ -18,6 +18,7 @@ const ytdl      = require('@distube/ytdl-core');   // v4 API
 const ytm       = require('./ytm');
 
 const app = express();
+try{app.use(require('compression')())}catch(e){}      // gzip: songs lists and scripts download about 70 % smaller (optional package)
 app.use(cors());
 app.use(express.json());
 app.use(express.static(__dirname));
