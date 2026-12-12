@@ -229,7 +229,7 @@ function stepFade(){
   const te=t*t*(3-2*t);                    /* te eases the PICTURE only */
   /* SOUND: one equal-power curve over the whole fade (old song glides down while the new one glides up, with no double easing).
      The 1.5 power makes it follow how loudness is heard, so neither song seems to jump in or drop out. */
-  const SH=1.5;
+  const SH=window.MIX_POW||1.5;
   let ov=100*Math.pow(Math.cos(t*Math.PI/2),SH);
   if(x.style==='stutter'){
     const pulses=Math.max(3,Math.round(x.f/.45)),ph=(t*pulses)%1,duty=.62-.3*t;
