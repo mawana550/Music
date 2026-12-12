@@ -114,6 +114,7 @@ async function dsearch(q, o = {}) {                    /* search.list -> music v
   let p = 'search?part=snippet&type=video&videoCategoryId=10&videoEmbeddable=true&maxResults=50&order=' + (o.order || 'relevance') + '&q=' + encodeURIComponent(q);
   if (o.after) p += '&publishedAfter=' + encodeURIComponent(o.after);
   if (o.before) p += '&publishedBefore=' + encodeURIComponent(o.before);
+  if (o.region) p += '&regionCode=' + encodeURIComponent(o.region);
   const j = await ycall(p, o.force);
   let all = (j.items || []).filter(i => i.id && i.id.videoId).map(i => tr(i.id.videoId, i.snippet)).filter(t => !BAD.test(t.title) && !JUNK.test(t.title));
   all = await withDur(all, o.force);
@@ -166,14 +167,32 @@ async function fetchLive(prev, force) {
 }
 
 /* ---- charts: videos.list chart=mostPopular (1 unit for 50 songs) */
-const TZ = { 'Africa/Kampala': 'UG', 'Africa/Lagos': 'NG', 'Africa/Nairobi': 'KE', 'Africa/Johannesburg': 'ZA', 'Africa/Accra': 'GH', 'Africa/Dar_es_Salaam': 'TZ', 'Europe/London': 'GB', 'America/Jamaica': 'JM', 'Asia/Kolkata': 'IN', 'America/Sao_Paulo': 'BR', 'Australia/Sydney': 'AU', 'America/Toronto': 'CA' };
+const TZ = { 'Africa/Kampala': 'UG', 'Africa/Lagos': 'NG', 'Africa/Nairobi': 'KE', 'Africa/Johannesburg': 'ZA', 'Africa/Accra': 'GH', 'Africa/Dar_es_Salaam': 'TZ', 'Europe/London': 'GB', 'America/Jamaica': 'JM', 'Asia/Kolkata': 'IN', 'America/Sao_Paulo': 'BR', 'Australia/Sydney': 'AU', 'America/Toronto': 'CA', 'Africa/Kigali': 'RW', 'Africa/Lusaka': 'ZM', 'Africa/Harare': 'ZW', 'Africa/Cairo': 'EG', 'Africa/Casablanca': 'MA', 'Africa/Addis_Ababa': 'ET', 'Africa/Kinshasa': 'CD', 'Africa/Abidjan': 'CI', 'Africa/Dakar': 'SN', 'Africa/Luanda': 'AO', 'Africa/Maputo': 'MZ', 'Africa/Windhoek': 'NA', 'Africa/Gaborone': 'BW', 'Africa/Blantyre': 'MW', 'Africa/Juba': 'SS', 'Africa/Mogadishu': 'SO', 'Africa/Douala': 'CM', 'Europe/Dublin': 'IE', 'Europe/Paris': 'FR', 'Europe/Berlin': 'DE', 'Europe/Madrid': 'ES', 'Europe/Rome': 'IT', 'Europe/Amsterdam': 'NL', 'America/Mexico_City': 'MX', 'Asia/Seoul': 'KR', 'Asia/Tokyo': 'JP', 'Asia/Dubai': 'AE', 'Asia/Manila': 'PH', 'Asia/Jakarta': 'ID', 'Asia/Karachi': 'PK' };
 const REGIONS = ['US', 'GB', 'NG', 'ZA', 'KE', 'UG', 'GH', 'TZ', 'IN', 'BR', 'CA', 'AU', 'JM', 'FR', 'DE', 'ES', 'MX', 'KR', 'JP'];
-function homeRegion() { let z = ''; try { z = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) {} if (TZ[z]) return TZ[z]; const m = /-([A-Z]{2})\b/.exec(navigator.language || ''); return m ? m[1] : 'US'; }
+/* your real country: found from your connection (no permission prompt), remembered for 12 h, refreshed in the background */
+function geoRegion() { const g = pref('geo', null); return g && /^[A-Z]{2}$/.test(g.c) ? g.c : ''; }
+async function detectRegion() {
+  const g = pref('geo', null);
+  if (g && now() - g.t < 12 * HR) return g.c;
+  const tryUrl = async (u, pick) => { const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 4500); try { const r = await fetch(u, { signal: ctl.signal, cache: 'no-store' }); if (!r.ok) return ''; return String(await pick(r)).trim().toUpperCase(); } catch (e) { return ''; } finally { clearTimeout(to); } };
+  let c = await tryUrl('https://api.country.is/', async r => (await r.json()).country);
+  if (!/^[A-Z]{2}$/.test(c)) c = await tryUrl('https://ipapi.co/country/', r => r.text());
+  if (/^[A-Z]{2}$/.test(c)) { setPref('geo', { c, t: now() }); return c; }
+  return '';
+}
+function homeRegion() { const gr = geoRegion(); if (gr) return gr; let z = ''; try { z = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) {} if (TZ[z]) return TZ[z]; const m = /-([A-Z]{2})\b/.exec(navigator.language || ''); return m ? m[1] : 'US'; }
 let DN = null; try { DN = new Intl.DisplayNames(['en'], { type: 'region' }); } catch (e) {}
 const regionName = c => { try { return (DN && DN.of(c)) || c; } catch (e) { return c; } };
 async function fetchChart(region, force) {
   let last = null;
-  for (const r of region === 'US' ? ['US'] : [region, 'US']) {
+  for (const r of region === 'US' ? ['US'] : [region, 'LOCAL', 'US']) {
+    if (r === 'LOCAL') {                                        /* YouTube has no music chart for this country: the most watched recent music videos there (regionCode search) */
+      try {
+        const items = await dsearch(regionName(region) + ' music hits ' + Y, { order: 'viewCount', after: ago(90), region, n: 50, force });
+        if (items.length >= 5) return { items, region, asked: region, via: 'search' };
+      } catch (e) { if (/^(down|nokey|budget|net)$/.test(e.kind)) throw e; last = e; }
+      continue;
+    }
     try {
       const j = await ycall('videos?part=snippet,contentDetails,statistics&chart=mostPopular&videoCategoryId=10&maxResults=50&regionCode=' + r, force);
       const hi = Math.max(MAXSEC, 480);
@@ -305,8 +324,8 @@ const mine = () => {                                    /* "Jump back in": recen
   [...rc, ...ml.slice().reverse()].forEach(t => { if (t && t.id && !seen.has(t.id)) { seen.add(t.id); out.push({ id: t.id, title: t.title, ch: t.ch || '' }); } });
   return out.slice(0, 20);
 };
-const S = { open: false, phone: false, filter: 'all', view: null, data: {}, pend: {}, lastRef: 0, stay: !!pref('stay', false), region: pref('region', null) || homeRegion() };
-const chartSub = m => 'Trending in ' + regionName(m.region || S.region) + (m.asked && m.region && m.asked !== m.region ? ' (no chart for ' + regionName(m.asked) + ')' : '');
+const S = { open: false, phone: false, filter: 'all', view: null, data: {}, pend: {}, lastRef: 0, stay: !!pref('stay', false), region: pref('regionPick', null) || homeRegion() };
+const chartSub = m => m.via === 'search' ? 'Popular in ' + regionName(m.region) + ' right now' : 'Trending in ' + regionName(m.region || S.region) + (m.asked && m.region && m.asked !== m.region ? ' (no chart for ' + regionName(m.asked) + ')' : '');
 const SH = {
   live: { label: 'Live Now', key: () => 'live', ttl: TTL.live, fetch: fetchLive, sub: m => (m.label ? m.label + ' · ' : '') + 'updates as streams start and end', kind: 'live' },
   mine: { label: 'Jump back in', local: mine, sub: () => 'Recently played and your playlist' },
@@ -710,7 +729,7 @@ ROOT.addEventListener('click', e => {
     case 'refresh': refreshAll(); break;
     case 'shref': ensure(sh, true); break;
     case 'retry': S.lastRef = 0; $$('.dsc-shelf', BODY).forEach(s => { const id = s.dataset.sh; if (S.data[id] && S.data[id].err) ensure(id, true); }); if (S.view) reloadDetail(true); break;
-    case 'region': { const l = [...new Set([homeRegion(), ...REGIONS])]; S.region = l[(l.indexOf(S.region) + 1) % l.length]; setPref('region', S.region); delete S.data.top10; delete S.data.top50; ['top10', 'top50'].forEach(id => { if ($q(`.dsc-shelf[data-sh="${id}"]`, ROOT)) ensure(id); }); break; }
+    case 'region': { const l = [...new Set([homeRegion(), ...REGIONS])]; S.region = l[(l.indexOf(S.region) + 1) % l.length]; setPref('regionPick', S.region === homeRegion() ? null : S.region); delete S.data.top10; delete S.data.top50; ['top10', 'top50'].forEach(id => { if ($q(`.dsc-shelf[data-sh="${id}"]`, ROOT)) ensure(id); }); break; }
     case 'menu': showMenu(a); e.stopPropagation(); break;
     case 'padl': case 'padr': { const row = a.parentNode.querySelector('.dsc-row'); row.scrollBy({ left: (act === 'padl' ? -1 : 1) * row.clientWidth * .85, behavior: 'smooth' }); break; }
     case 'close': closePanel(); break;
@@ -769,6 +788,17 @@ let dn = null, swipeDownAt = 0;
 addEventListener('pointerdown', e => { dn = (S.phone || mq.matches) && e.target.closest && e.target.closest('#box') && !e.target.closest('button,.bar,#fsctl,input,a') ? { x: e.clientX, y: e.clientY } : null; }, true);
 addEventListener('pointerup', e => { if (dn) { const dx = e.clientX - dn.x, dy = e.clientY - dn.y; if (dy > 70 && dy > Math.abs(dx) * 1.2) swipeDownAt = now(); } dn = null; }, true);
 { const o = window.showHome; if (typeof o === 'function') window.showHome = function () { if (now() - swipeDownAt < 60 && mq.matches) { swipeDownAt = 0; return openPanel(); } return o.apply(this, arguments); }; }
+
+/* ---- your location: charts follow the country you are in (unless you picked one with the globe button) */
+(async () => {
+  try {
+    const c = await detectRegion();
+    if (!c || pref('regionPick', null) || c === S.region) return;
+    S.region = c; delete S.data.top10; delete S.data.top50;
+    ['top10', 'top50'].forEach(id => { if ($q(`.dsc-shelf[data-sh="${id}"]`, ROOT)) ensure(id); });
+    const g = $q('[data-act="region"] span', ROOT); if (g) g.textContent = c;
+  } catch (e) {}
+})();
 
 /* ---- go */
 place();
