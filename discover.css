@@ -251,3 +251,11 @@ button.dsc-play:hover{background:linear-gradient(135deg,var(--c1),var(--c2))!imp
   .dsc-now{padding:10px 14px calc(env(safe-area-inset-bottom,0px) + 10px)}
   .dsc-toast{bottom:calc(env(safe-area-inset-bottom,0px) + 86px)}
 }
+
+/* phone: show the icon button under the gear, with smaller lights */
+#vTopL #dscOrb{display:block!important;position:relative;left:auto;top:auto;transform:none;--ob:56px;width:56px;height:56px;margin-top:6px}
+#vTopL #dscOrb:hover,#vTopL #dscOrb:active{transform:scale(.94)}
+#vTopL #dscOrb .dsc-lights{inset:-18%}
+#vTopL #dscOrb .dsc-lights::before{filter:blur(8px)}#vTopL #dscOrb .dsc-lights::after{filter:blur(10px)}
+#vTopL #dscOrb .o-live{right:-6px;top:-8px;font-size:9px;padding:2px 7px 2px 6px}
+body.noflow #vTopL #dscOrb,body.manual-open #vTopL #dscOrb{display:none!important}
