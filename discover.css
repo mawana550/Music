@@ -9,20 +9,22 @@
 .dsc-root svg{width:18px;height:18px}
 
 /* ---------- laptop / TV: the launcher (3D monochrome tactile keycap, in the empty spot left of the album carousel) ---------- */
-#dscOrb{--ob:clamp(104px,9.5vw,150px);--k:calc(var(--ob)/140);position:absolute;z-index:6;left:clamp(14px,6.5%,150px);top:46%;transform:translateY(-50%);
-  width:var(--ob);height:var(--ob);border:none;padding:0;border-radius:calc(30px*var(--k));cursor:pointer;color:#fff;
-  background:linear-gradient(145deg,#5d5d63 0%,#2d2d31 24%,#18181b 65%,#37373c 100%);
-  box-shadow:inset 1.5px 1.5px 2px rgba(255,255,255,.42),inset -2px -2px 4px rgba(0,0,0,.85),0 3px 0 #1b1b1e,0 6px 0 #141416,0 9px 0 #0d0d0f,0 16px 24px rgba(0,0,0,.75);
-  transition:transform .14s ease,box-shadow .14s ease,filter .2s}
-#dscOrb:hover{background:linear-gradient(145deg,#5d5d63 0%,#2d2d31 24%,#18181b 65%,#37373c 100%);filter:brightness(1.18)}
-#dscOrb:active{transform:translateY(calc(-50% + 3px));box-shadow:inset 1.5px 1.5px 2px rgba(255,255,255,.3),inset -2px -2px 4px rgba(0,0,0,.85),0 0 0 #1b1b1e,0 3px 0 #0d0d0f,0 8px 12px rgba(0,0,0,.7)}
-#dscOrb:focus-visible{outline:3px solid #fff;outline-offset:8px}
-#dscOrb .bezel-groove{position:absolute;inset:6%;border-radius:calc(26px*var(--k));background:linear-gradient(145deg,#111113 0%,#242428 100%);box-shadow:inset 2px 2px 5px rgba(0,0,0,.95),0 1px 1px rgba(255,255,255,.22);padding:4.5%;display:flex}
-#dscOrb .keycap{position:relative;width:100%;height:100%;border-radius:calc(22px*var(--k));background:radial-gradient(circle at 32% 28%,#2e2e32 0%,#1d1d20 55%,#141416 100%);display:flex;align-items:center;justify-content:center;overflow:hidden;transform:translateY(-2px);
-  box-shadow:inset 1.5px 1.5px 2px rgba(255,255,255,.24),inset -2px -2px 4px rgba(0,0,0,.85),0 3px 0 #0e0e10,0 6px 10px rgba(0,0,0,.9);transition:transform .1s ease,box-shadow .1s ease}
-#dscOrb .vinyl-texture{position:absolute;inset:-15%;border-radius:50%;opacity:.4;background:repeating-radial-gradient(circle at 50% 50%,rgba(255,255,255,.04) 0,rgba(255,255,255,.04) 1px,rgba(0,0,0,.25) 1.5px,rgba(0,0,0,.25) 3px)}
-#dscOrb .icon-3d{position:relative;width:76%;height:76%;filter:drop-shadow(0 1px 0 #b8b8be) drop-shadow(0 2px 0 #8d8d94) drop-shadow(0 3px 0 #525258) drop-shadow(1px 6px 5px rgba(0,0,0,.85))}
-#dscOrb:active .keycap{transform:translateY(1.5px) scale(.985);box-shadow:inset 1px 1px 2px rgba(255,255,255,.14),0 1px 3px rgba(0,0,0,.95)}
+#dscOrb{--ob:clamp(104px,9.5vw,150px);position:absolute;z-index:6;left:clamp(14px,6.5%,150px);top:46%;transform:translateY(-50%);
+  width:var(--ob);height:var(--ob);border:0;padding:0;background:none;border-radius:23.5%;cursor:pointer;color:#fff;transition:transform .16s ease}
+#dscOrb:hover{transform:translateY(-50%) scale(1.06)}
+#dscOrb:active{transform:translateY(-50%) scale(.95)}
+#dscOrb:focus-visible{outline:3px solid #fff;outline-offset:10px}
+/* the Discover icon, with colour lights that keep changing around it (the start-menu tile uses the same two pieces) */
+.dsc-ico{position:relative;z-index:1;display:block;width:100%;height:100%;border-radius:23.5%;object-fit:cover;-webkit-user-drag:none;user-select:none;pointer-events:none;box-shadow:0 8px 22px rgba(0,0,0,.55)}
+.dsc-lights{position:absolute;inset:-20%;z-index:0;pointer-events:none}
+.dsc-lights::before,.dsc-lights::after{content:"";position:absolute;inset:0;border-radius:50%;will-change:transform}
+.dsc-lights::before{background:conic-gradient(#00e5ff,#7a5cff,#ff3df0,#ff9a3d,#3dffa8,#00e5ff);filter:blur(13px);opacity:.9;animation:dscspin 4.5s linear infinite}
+.dsc-lights::after{inset:8%;background:conic-gradient(#ff3d81,#ffd23d,#3dffa8,#3d8bff,#c13dff,#ff3d81);filter:blur(16px);opacity:.55;animation:dscspin 7s linear infinite reverse,dsclight 3s ease-in-out infinite}
+@keyframes dsclight{50%{opacity:.2}}
+body[data-lights="1"] .dsc-lights::before{opacity:.55}body[data-lights="1"] .dsc-lights::after{opacity:.3}
+body[data-lights="0"] .dsc-lights::before,body[data-lights="0"] .dsc-lights::after,body.still .dsc-lights::before,body.still .dsc-lights::after{animation-play-state:paused}
+body[data-lights="0"] .dsc-lights{opacity:.35}
+@media(prefers-reduced-motion:reduce){.dsc-lights::before,.dsc-lights::after{animation:none}}
 #dscOrb .o-live{position:absolute;right:-10px;top:-10px;display:flex;align-items:center;gap:5px;padding:4px 10px 4px 8px;border-radius:99px;background:#ff2d55;font-size:11px;font-weight:700;letter-spacing:.04em;box-shadow:0 0 20px #ff2d55aa;z-index:3}
 #dscOrb .o-live[hidden]{display:none}
 #dscOrb .o-live i{width:7px;height:7px;border-radius:50%;background:#fff;animation:dscpulse 1.3s ease-in-out infinite}
@@ -212,8 +214,9 @@ button.dsc-play:hover{background:linear-gradient(135deg,var(--c1),var(--c2))!imp
 .dsc-hometile{display:flex;align-items:center;gap:14px;width:100%;margin:0 0 14px;padding:14px 16px;border-radius:20px;text-align:left;color:#fff;border:1px solid rgba(255,255,255,.25);
   background:linear-gradient(120deg,hsl(var(--h) 80% 38% / .85),hsl(calc(var(--h) + 60) 80% 30% / .85));box-shadow:0 10px 30px -12px var(--c1)}
 .dsc-hometile:hover{filter:brightness(1.12)}
-.dsc-hometile .ht-orb{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:linear-gradient(135deg,var(--c1),var(--c2));box-shadow:0 0 22px -2px var(--c1);flex:none}
-.dsc-hometile .ht-orb svg{width:24px;height:24px}
+.dsc-hometile .ht-orb{position:relative;display:block;width:50px;height:50px;border-radius:23.5%;flex:none}
+.dsc-hometile .ht-orb .dsc-lights{inset:-16%}
+.dsc-hometile .ht-orb .dsc-lights::before{filter:blur(9px)}.dsc-hometile .ht-orb .dsc-lights::after{filter:blur(11px)}
 .dsc-hometile .ht-t{flex:1;min-width:0}.dsc-hometile b{display:block;font-size:17px}.dsc-hometile small{display:block;margin:2px 0 0;opacity:.8;font-size:12px}
 .dsc-hometile .ht-go svg{width:22px;height:22px}
 
