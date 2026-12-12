@@ -422,7 +422,7 @@ const PANEL = document.createElement('section'); PANEL.id = 'dscPanel'; PANEL.cl
 PANEL.innerHTML = '<div class="dsc-ring"></div><div class="dsc-pin" id="dscPanelIn"></div>';
 const ORB = document.createElement('button'); ORB.id = 'dscOrb'; ORB.type = 'button';
 ORB.setAttribute('aria-label', 'Discover');
-ORB.innerHTML = `<span class="dsc-lights" aria-hidden="true"></span><img class="dsc-ico" src="discover-icon.webp" alt="" width="256" height="256" draggable="false" decoding="async">
+ORB.innerHTML = `<img class="dsc-ico" src="discover-icon.webp" alt="" width="256" height="256" draggable="false" decoding="async">
   <span class="o-live" hidden><i></i>LIVE <b></b></span>`;
 document.body.append(BACK, PANEL);
 $('flow').appendChild(ORB);
