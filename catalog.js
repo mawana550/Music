@@ -132,6 +132,7 @@ async function findInCatalog(song, art, text) {
   return best(part, 0.85);
 }
 
+window.CatalogURL = id => { const m = matches.get(id); return m && m.url ? m.url : null; };   /* mixer.js: where to read a catalog song from */
 const matches = new Map();                                      /* YouTube id -> {url,title,artist} or false (not in the catalog) */
 const pend = new Map();
 function lookup(t) {
@@ -177,7 +178,7 @@ function art(i, id) {                                           /* video mode: a
    the DJ crossfades, mix points, scratch / brake effects, the brain, the progress bar, keeps talking to P[i] and cannot tell the difference. */
 function hybrid(i) {
   const p = P[i], el = EL[i];
-  p.__hy = true; p.__cat = false;
+  p.__hy = true; p.__cat = false; p.__el = el;
   const o = {};
   ['loadVideoById', 'playVideo', 'pauseVideo', 'stopVideo', 'seekTo', 'getCurrentTime', 'getDuration', 'getPlayerState', 'setVolume', 'setPlaybackRate', 'getPlaybackRate', 'getVideoData']
     .forEach(k => { const f = p[k]; o[k] = typeof f === 'function' ? f.bind(p) : () => undefined; });
@@ -196,7 +197,7 @@ function hybrid(i) {
   p.__ramp = function (dir, dur, delay) {
     if (!(gain && cat && XC)) return ytRamp ? ytRamp.call(p, dir, dur, delay) : false;
     const n = 96, curve = new Float32Array(n), t = XC.currentTime + Math.max(0.005, delay || 0);
-    for (let k = 0; k < n; k++) { const u = k / (n - 1) * Math.PI / 2; curve[k] = Math.pow(dir ? Math.sin(u) : Math.cos(u), 1.5); }
+    for (let k = 0; k < n; k++) { const u = k / (n - 1) * Math.PI / 2; curve[k] = Math.pow(dir ? Math.sin(u) : Math.cos(u), window.MIX_POW || 1.5); }
     try {
       gain.gain.cancelScheduledValues(XC.currentTime);
       gain.gain.setValueAtTime(dir ? 0 : 1, XC.currentTime);
