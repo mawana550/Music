@@ -401,7 +401,9 @@ function tick(){
     const mk=$('mixmk');if(djOn&&L<d-1.5){mk.style.display='block';mk.style.left=((L-f)/d*100)+'%'}else mk.style.display='none';
   }
   $('bPlus').classList.toggle('on',(xt[active]||0)>0&&xt[active]!==Infinity);$('bFull').classList.toggle('on',!!(xt[active]===Infinity||(djOn&&loved[deckVid[active]]&&$('lovefull').checked)));
-  if(radioOn&&!extending&&queue.length-idx<=4&&now-extAt>60000)extendRadio();
+  /* any list (Top 10, a mix, a playlist...) carries on as a radio when it is nearly finished, so it never loops back to songs already played */
+  if(!radioOn&&!extending&&$('endless').checked&&queue.length>=2&&queue.length-idx<=4&&now-extAt>20000&&queue[idx]){radioOn=true;radioSeed=queue[idx]}
+  if(radioOn&&!extending&&queue.length-idx<=4&&now-extAt>20000)extendRadio();
   const rem=L-f-c;
   if(djOn&&$('sugg').checked&&!sugg[active]&&L<d-2&&rem<=12&&rem>3&&xt[active]!==Infinity&&!pre?.want){
     sugg[active]=1;say('Enjoying this one? Keep it going.',[['Play full song',setFull],['+30s',()=>extend(30)]],9000);
@@ -757,11 +759,20 @@ async function startRadio(seed,i=-1){
   if(keep)render();else hardStart();
   busy('Radio: '+names(seed).song);
 }
+let extN=0;
 async function extendRadio(){
   extending=true;extAt=Date.now();
   try{
-    const seed=radioSeed||queue[idx],more=await radioPool(seed,await meta1(seed),true),have=new Set(queue.map(t=>t.id));
-    more.filter(t=>!have.has(t.id)).forEach(t=>queue.push(t));render();
+    const have=new Set(queue.map(t=>t.id)),cur=queue[idx],last=queue[queue.length-1];
+    /* the radio's own seed, then the song playing now, then the last song in the list: the next one is tried when a seed has nothing new left */
+    const seeds=[extN++%2?cur:(radioSeed||cur),radioSeed,cur,last].filter((s,i,a)=>s&&a.indexOf(s)===i);
+    let fresh=[];
+    for(const seed of seeds){
+      try{fresh=(await radioPool(seed,await meta1(seed),true)).filter(t=>!have.has(t.id))}catch(e){fresh=[]}
+      if(fresh.length>=3)break;
+    }
+    fresh.forEach(t=>{have.add(t.id);queue.push(t)});
+    if(fresh.length)render();
   }catch(e){}finally{extending=false}
 }
 async function radioFrom(i){const t=queue[i];if(!t)return;try{await startRadio(t,i)}catch(e){alert(e.message)}}
