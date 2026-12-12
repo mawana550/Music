@@ -4,7 +4,7 @@
  *
  *   WHAT IT ADDS
  *   - Laptop / TV : a glowing "Discover" disc in the empty spot left of the album carousel. Click it and a pop-out window opens.
- *   - Phone       : a Discover page sits under the player. Just scroll down (or tap the little "Discover" pill at the top).
+ *   - Phone       : swipe DOWN on the player and Discover pops out as a full-screen sheet with an X. (Swipe up is still the Up next list.)
  *   - Shelves     : Live Now, Top 10, Top 50, Top Hits, 2010s, Hip-Hop, Amapiano, Playlists, Moods & genres (+ "Jump back in" from your history).
  *   - Filter chips: All, Live Now, Top 10 ... one tap shows just that shelf as a big grid.
  *
@@ -33,7 +33,7 @@ if (typeof yt !== 'function' || typeof hardStart !== 'function' || typeof LS ===
 /* ================================================================ settings */
 const NS = 'adjDisc:', MIN = 6e4, HR = 36e5;
 const TTL = { live: 2 * MIN, liveFull: 8 * MIN, chart: HR, search: 6 * HR, plists: 12 * HR };
-const NEW_MS = 30 * MIN, DAY_BUDGET = 3500, DOWN_MS = 20 * MIN, COOL = 6000, KEEP = 60, ROW_MAX = 14;
+const NEW_MS = 30 * MIN, DAY_BUDGET = 3500, DOWN_MS = 20 * MIN, COOL = 6000, KEEP = 60, ROW_MAX = 14, LIST_MAX = 20;
 
 const $q = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => [...(r || document).querySelectorAll(s)];
@@ -87,16 +87,17 @@ async function ycall(path, force) {
 }
 
 const tr = (id, s) => ({ id, title: dec(s.title || ''), ch: dec(s.channelTitle || ''), chId: s.channelId || '' });
+const VC = {};                                         /* YouTube id -> view count (shown as "2.1M views") */
 const JUNK = /\b(trailer|teaser|reaction|interview|podcast|behind the scenes|full album|compilation)\b/i;
 
 async function withDur(list, force) {                 /* 45 s .. 7 min (or your own max): same spirit as the radio's filters */
   const need = [...new Set(list.map(t => t.id).filter(id => durs[id] == null))];
   for (let i = 0; i < need.length; i += 50) {
-    try { const j = await ycall('videos?part=contentDetails&id=' + need.slice(i, i + 50).join(','), force); (j.items || []).forEach(v => durs[v.id] = isoSec(v.contentDetails && v.contentDetails.duration)); }
+    try { const j = await ycall('videos?part=contentDetails,statistics&id=' + need.slice(i, i + 50).join(','), force); (j.items || []).forEach(v => { durs[v.id] = isoSec(v.contentDetails && v.contentDetails.duration); if (v.statistics && v.statistics.viewCount) VC[v.id] = +v.statistics.viewCount; }); }
     catch (e) { break; }
   }
   const hi = Math.max(MAXSEC, 420);
-  return list.filter(t => durs[t.id] == null || (durs[t.id] >= 45 && durs[t.id] <= hi));
+  return list.filter(t => durs[t.id] == null || (durs[t.id] >= 45 && durs[t.id] <= hi)).map(t => { if (VC[t.id] != null) t.vc = VC[t.id]; return t; });
 }
 function tidy(list) {                                  /* no duplicates, no near-identical titles, at most 2 per artist */
   const seen = new Set(), nt = new Set(), per = {}, out = [];
@@ -174,9 +175,9 @@ async function fetchChart(region, force) {
   let last = null;
   for (const r of region === 'US' ? ['US'] : [region, 'US']) {
     try {
-      const j = await ycall('videos?part=snippet,contentDetails&chart=mostPopular&videoCategoryId=10&maxResults=50&regionCode=' + r, force);
+      const j = await ycall('videos?part=snippet,contentDetails,statistics&chart=mostPopular&videoCategoryId=10&maxResults=50&regionCode=' + r, force);
       const hi = Math.max(MAXSEC, 480);
-      const items = tidy((j.items || []).map(v => { durs[v.id] = isoSec(v.contentDetails && v.contentDetails.duration); return tr(v.id, v.snippet); })
+      const items = tidy((j.items || []).map(v => { durs[v.id] = isoSec(v.contentDetails && v.contentDetails.duration); const o = tr(v.id, v.snippet); if (v.statistics && v.statistics.viewCount) o.vc = +v.statistics.viewCount; return o; })
         .filter(t => !JUNK.test(t.title) && (durs[t.id] >= 45 && durs[t.id] <= hi)));
       if (items.length >= 5) return { items, region: r, asked: region };
     } catch (e) { if (/^(down|nokey|budget|net)$/.test(e.kind)) throw e; last = e; }
@@ -304,7 +305,7 @@ const mine = () => {                                    /* "Jump back in": recen
   [...rc, ...ml.slice().reverse()].forEach(t => { if (t && t.id && !seen.has(t.id)) { seen.add(t.id); out.push({ id: t.id, title: t.title, ch: t.ch || '' }); } });
   return out.slice(0, 20);
 };
-const S = { open: false, phone: false, filter: 'all', view: null, data: {}, pend: {}, lastRef: 0, stay: !!pref('stay', false), region: pref('region', null) || homeRegion(), scrolled: false };
+const S = { open: false, phone: false, filter: 'all', view: null, data: {}, pend: {}, lastRef: 0, stay: !!pref('stay', false), region: pref('region', null) || homeRegion() };
 const chartSub = m => 'Trending in ' + regionName(m.region || S.region) + (m.asked && m.region && m.asked !== m.region ? ' (no chart for ' + regionName(m.asked) + ')' : '');
 const SH = {
   live: { label: 'Live Now', key: () => 'live', ttl: TTL.live, fetch: fetchLive, sub: m => (m.label ? m.label + ' · ' : '') + 'updates as streams start and end', kind: 'live' },
@@ -373,7 +374,7 @@ function playList(list, i, label) {
   queue = list.map(clean); idx = i; radioOn = false; pre = null;
   hardStart();
   try { busy(label ? 'Discover: ' + label : 'Discover'); } catch (e) {}
-  if (S.open && !S.stay) closePanel();
+  if (S.open && !S.phone && !S.stay) closePanel();     /* on a phone the pop-out stays (mini player below); tap the X to go back to the player */
   if (list[i].live && window.__streamEngine) toast('Live streams play with the YouTube player.', [['Switch now', () => { const b = document.getElementById('bEng'); if (b) b.click(); }]], 9000);
 }
 function queueItem(t, next) {
@@ -419,14 +420,16 @@ $q('#dscStay', ROOT).checked = S.stay;
 const BACK = document.createElement('div'); BACK.id = 'dscBack';
 const PANEL = document.createElement('section'); PANEL.id = 'dscPanel'; PANEL.className = 'dsc-panel'; PANEL.setAttribute('role', 'dialog'); PANEL.setAttribute('aria-modal', 'true'); PANEL.setAttribute('aria-label', 'Discover');
 PANEL.innerHTML = '<div class="dsc-ring"></div><div class="dsc-pin" id="dscPanelIn"></div>';
-const PHONE = document.createElement('div'); PHONE.id = 'dscPhone';
-PHONE.innerHTML = '<div class="dsc-spacer"></div><section class="dsc-page" aria-label="Discover"></section>';
-const CUE = document.createElement('button'); CUE.id = 'dscCue'; CUE.type = 'button'; CUE.innerHTML = I.down + '<span>Discover</span>'; CUE.setAttribute('aria-label', 'Scroll down to Discover');
 const ORB = document.createElement('button'); ORB.id = 'dscOrb'; ORB.type = 'button';
-ORB.setAttribute('aria-label', 'Open Discover: live music, charts and moods');
-ORB.innerHTML = `<span class="o-glow"></span><span class="o-ring"></span><span class="o-orbit"><i></i><i></i><i></i></span><span class="o-disc"><span class="o-groove"></span><span class="o-core">${I.compass}</span></span>
-  <span class="o-live" hidden><i></i>LIVE <b></b></span><span class="o-txt"><b>Discover</b><small>Live · Charts · Moods</small></span>`;
-document.body.append(BACK, PANEL, PHONE, CUE);
+ORB.setAttribute('aria-label', 'Discover');
+ORB.innerHTML = `<span class="bezel-groove"><span class="keycap"><span class="vinyl-texture"></span>
+  <svg class="icon-3d" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="dWhite" x1="25" y1="20" x2="175" y2="180" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#ffffff"/><stop offset="50%" stop-color="#ececef"/><stop offset="100%" stop-color="#d2d2d8"/></linearGradient></defs>
+  <g fill="url(#dWhite)"><path d="M 148.6 74.5 A 55 55 0 1 1 124.2 50.8 L 118.4 61.3 A 43 43 0 1 0 138.1 80.5 Z"/><polygon points="100,26 91,49 109,49"/><polygon points="100,174 91,151 109,151"/><polygon points="26,100 49,91 49,109"/><polygon points="174,100 151,91 151,109"/>
+  <path d="M 65.5 89.5 A 36 36 0 0 1 89.5 65.5 L 92.2 74.2 A 27 27 0 0 0 74.2 92.2 Z"/><path d="M 76.5 93.0 A 24.5 24.5 0 0 1 93.0 76.5 L 95.6 85.0 A 15.8 15.8 0 0 0 85.0 95.6 Z"/><path d="M 134.5 110.5 A 36 36 0 0 1 110.5 134.5 L 107.8 125.8 A 27 27 0 0 0 125.8 107.8 Z"/><path d="M 123.5 107.0 A 24.5 24.5 0 0 1 107.0 123.5 L 104.4 115.0 A 15.8 15.8 0 0 0 115.0 104.4 Z"/>
+  <path fill-rule="evenodd" clip-rule="evenodd" d="M 124 76 L 109.5 109.5 L 76 124 L 90.5 90.5 Z M 100 92.5 A 7.5 7.5 0 1 0 100 107.5 A 7.5 7.5 0 1 0 100 92.5 Z"/>
+  <path d="M 136 27 C 146 31, 157 38, 158 51 C 158.6 58, 155.5 64, 151.5 67.5 C 152.2 60, 150.5 52.5, 143 48.5 L 143 70.5 C 143 78.2, 136.2 84.5, 127.8 84.5 C 120.2 84.5, 114.5 79.4, 114.5 73 C 114.5 66.2, 120.8 61, 128.5 61 C 130.6 61, 132.5 61.4, 134.2 62.1 L 134.2 28.5 C 134.2 27.3, 135.1 26.6, 136 27 Z"/></g></svg></span></span>
+  <span class="o-live" hidden><i></i>LIVE <b></b></span>`;
+document.body.append(BACK, PANEL);
 $('flow').appendChild(ORB);
 
 let IO = null;
@@ -434,24 +437,22 @@ function makeIO() {
   if (IO) IO.disconnect();
   if (!('IntersectionObserver' in window)) { IO = null; return; }
   IO = new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting) { IO.unobserve(en.target); ensure(en.target.dataset.sh); } }),
-    { root: S.phone ? null : BODY, rootMargin: S.phone ? '0px 0px 40px 0px' : '0px 0px 260px 0px' });
+    { root: BODY, rootMargin: '0px 0px 260px 0px' });
 }
 const mq = matchMedia('(max-width:900px)');
 function place() {
   S.phone = mq.matches;
-  const host = S.phone ? $q('.dsc-page', PHONE) : $q('#dscPanelIn', PANEL);
-  if (ROOT.parentNode !== host) host.appendChild(ROOT);
-  if (S.phone) closePanelUI(true);
+  if (ROOT.parentNode !== $q('#dscPanelIn', PANEL)) $q('#dscPanelIn', PANEL).appendChild(ROOT);
   document.body.classList.toggle('dsc-phone', S.phone);
-  if (S.phone || S.open) renderHome();
+  if (S.open) renderHome();
 }
 if (mq.addEventListener) mq.addEventListener('change', place); else mq.addListener(place);
 
 function openPanel() {
-  if (S.phone) return openDiscover();
   if (S.open) return;
   S.open = true;
-  const r = ORB.getBoundingClientRect(), pw = Math.min(1320, innerWidth * .95), ph = Math.min(900, innerHeight * .9);
+  const r = ORB.getBoundingClientRect();
+  const pw = Math.min(1320, innerWidth * .95), ph = Math.min(900, innerHeight * .9);
   PANEL.style.transformOrigin = (r.left + r.width / 2 - (innerWidth - pw) / 2) + 'px ' + (r.top + r.height / 2 - (innerHeight - ph) / 2) + 'px';
   PANEL.style.display = 'flex'; BACK.style.display = 'block';
   if (!S.view) renderHome(); else renderDetail();
@@ -466,15 +467,9 @@ function closePanelUI(instant) {
   if (instant) hide(); else setTimeout(hide, 360);
 }
 function closePanel() { if (!S.open) return; S.open = false; closePanelUI(); try { ORB.focus({ preventScroll: true }); } catch (e) {} }
-function openDiscover() {
-  if (S.phone) { const pg = $q('.dsc-page', PHONE); window.scrollTo({ top: pg.offsetTop, behavior: 'smooth' }); }
-  else openPanel();
-}
-const toPlayer = () => window.scrollTo({ top: 0, behavior: 'smooth' });
+const openDiscover = openPanel;
 BACK.addEventListener('pointerdown', e => { if (e.target === BACK) closePanel(); });
 ORB.addEventListener('click', openPanel);
-CUE.addEventListener('click', openDiscover);
-addEventListener('scroll', () => { const s = S.phone && scrollY > innerHeight * .35; if (s !== S.scrolled) { S.scrolled = s; document.body.classList.toggle('dsc-scrolled', s); if (s) ensureVisible(); } }, { passive: true });
 
 /* ---- toast (the player's own toast sits under this window, so Discover has its own) */
 let toastT;
@@ -483,7 +478,7 @@ function toast(msg, acts, ms) {
   const s = document.createElement('span'); s.textContent = msg; t.appendChild(s);
   (acts || []).forEach(([l, f]) => { const b = document.createElement('button'); b.textContent = l; b.onclick = () => { f(); t.classList.remove('show'); }; t.appendChild(b); });
   t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), ms || 2600);
-  if (!S.open && !S.phone) { try { say(msg, acts, ms || 2600); } catch (e) {} }
+  if (!S.open) { try { say(msg, acts, ms || 2600); } catch (e) {} }
 }
 
 /* ---- cards */
@@ -491,12 +486,35 @@ const titleOf = t => { const n = names(t); return n.song || t.title; };
 const artOf = t => { const n = names(t); return n.art || t.ch || ''; };
 const PLAYB = '<span class="dsc-play" aria-hidden="true">' + PLAY + '</span><span class="dsc-eqb" aria-hidden="true"><i></i><i></i><i></i></span>';
 const MINI = `<span class="dsc-mini"><button data-act="next" title="Play next" aria-label="Play next">${I.up}</button><button data-act="add" title="Add to queue" aria-label="Add to queue">${I.plus}</button></span>`;
-function songCard(t, i, sh, ranked) {
-  const ti = titleOf(t);
-  return `<div class="dsc-card dsc-song${ranked ? ' ranked' : ''}" role="button" tabindex="0" data-nav data-act="play" data-sh="${sh}" data-i="${i}" data-vid="${esc(t.id)}" aria-label="Play ${esc(ti)}">
-    <div class="dsc-cov"><div class="cov"><img src="${thumb(t.id)}" alt="" loading="lazy" decoding="async" draggable="false"></div>${PLAYB}${ranked ? `<b class="dsc-rank">${i + 1}</b>` : ''}${MINI}</div>
-    <div class="dsc-t">${esc(ti)}</div><div class="dsc-a">${esc(artOf(t))}</div></div>`;
+const dots = '<svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>';
+const subOf = t => artOf(t) + (t.vc ? ' • ' + cnt(t.vc) + ' views' : '');
+function songRow(t, i, sh, ranked, act) {            /* a single song: thumbnail, title, artist • views, and a ⋮ menu (like YouTube Music) */
+  return `<div class="dsc-tr" role="button" tabindex="0" data-nav data-act="${act || 'play'}" data-sh="${sh || ''}" data-i="${i}" data-vid="${esc(t.id)}" aria-label="Play ${esc(titleOf(t))}">
+    ${ranked ? `<span class="dsc-rk">${i + 1}</span>` : ''}<span class="dsc-th"><img src="${thumb(t.id)}" alt="" loading="lazy" decoding="async" draggable="false">${PLAYB}</span>
+    <span class="dsc-tm"><b>${esc(titleOf(t))}</b><small>${esc(subOf(t))}</small></span>
+    <button class="dsc-dots" data-act="menu" aria-label="More options for ${esc(titleOf(t))}">${dots}</button></div>`;
 }
+function listHTML(items, sh, ranked, ex) {            /* home: columns of 4 rows you swipe sideways; See all: one long list */
+  if (ex) return `<div class="dsc-list grid">${items.map((t, i) => songRow(t, i, sh, ranked)).join('')}</div>`;
+  let cols = '';
+  for (let c = 0; c < items.length; c += 4) cols += `<div class="dsc-col">${items.slice(c, c + 4).map((t, k) => songRow(t, c + k, sh, ranked)).join('')}</div>`;
+  return rowWrap(cols, false, 'cols');
+}
+let MENU = null;
+function closeMenu() { if (MENU) { MENU.remove(); MENU = null; } }
+function showMenu(btn) {
+  const reopen = MENU && MENU._for === btn; closeMenu(); if (reopen) return;
+  const row = btn.closest('[data-i]'), i = +row.dataset.i, sh = row.dataset.sh, lst = S.view ? (S.view.items || []) : itemsFor(sh), t = lst[i]; if (!t) return;
+  const m = MENU = document.createElement('div'); m.id = 'dscMenu'; m._for = btn;
+  m.innerHTML = '<button data-m="play">Play from here</button><button data-m="next">Play next</button><button data-m="add">Add to queue</button>';
+  PANEL.appendChild(m);
+  const pr = PANEL.getBoundingClientRect(), br = btn.getBoundingClientRect(), w = 190, h = 150;
+  m.style.left = Math.max(8, Math.min(br.right - pr.left - w, pr.width - w - 8)) + 'px';
+  m.style.top = (br.bottom - pr.top + h > pr.height - 8 ? br.top - pr.top - h - 4 : br.bottom - pr.top + 4) + 'px';
+  m.onclick = e => { const k = e.target.dataset && e.target.dataset.m; if (!k) return; closeMenu(); if (k === 'play') playList(lst, i, S.view ? S.view.title : (SH[sh] && SH[sh].label)); else queueItem(t, k === 'next'); };
+}
+addEventListener('pointerdown', e => { if (MENU && !e.target.closest('#dscMenu') && !e.target.closest('.dsc-dots')) closeMenu(); }, true);
+
 function liveCard(t, i, sh) {
   const isNew = t.fs > 0 && now() - t.fs < NEW_MS;
   return `<div class="dsc-card dsc-live" role="button" tabindex="0" data-nav data-act="play" data-sh="${sh}" data-i="${i}" data-vid="${esc(t.id)}" aria-label="Play live stream ${esc(t.title)}">
@@ -511,7 +529,7 @@ function plCard(p, i) {
 }
 const moodCard = m => `<div class="dsc-card dsc-mood" role="button" tabindex="0" data-nav data-act="open" data-kind="mood" data-id="${m.id}" style="--mh:${m.h}" aria-label="Open ${esc(m.l)}"><span class="dsc-mo-l">${esc(m.l)}</span><button class="dsc-play" data-act="playmood" data-id="${m.id}" aria-label="Play ${esc(m.l)}">${PLAY}</button></div>`;
 const skel = (n, live) => Array(n).fill(`<div class="dsc-card sk${live ? ' dsc-live' : ''}"><div class="${live ? 'dsc-lcov' : 'dsc-cov'}"></div><div class="dsc-t"></div><div class="dsc-a"></div></div>`).join('');
-const rowWrap = (inner, ex) => ex ? `<div class="dsc-row grid">${inner}</div>` : `<div class="dsc-rw"><button class="dsc-pad l" data-act="padl" tabindex="-1" aria-label="Scroll left">${I.l}</button><div class="dsc-row">${inner}</div><button class="dsc-pad r" data-act="padr" tabindex="-1" aria-label="Scroll right">${I.r}</button></div>`;
+const rowWrap = (inner, ex, cls) => ex ? `<div class="dsc-row grid">${inner}</div>` : `<div class="dsc-rw"><button class="dsc-pad l" data-act="padl" tabindex="-1" aria-label="Scroll left">${I.l}</button><div class="dsc-row ${cls || ''}">${inner}</div><button class="dsc-pad r" data-act="padr" tabindex="-1" aria-label="Scroll right">${I.r}</button></div>`;
 const GLOBE_B = () => `<button class="dsc-pill" data-act="region" data-nav title="Change country">${I.globe}<span>${esc(S.region)}</span></button>`;
 
 function paintShelf(id) {
@@ -531,18 +549,21 @@ function paintShelf(id) {
     if (def.chart) acts += GLOBE_B();
     if (def.mix || def.kind === 'live') acts += `<button class="dsc-ib sm" data-act="shref" data-sh="${id}" data-nav title="Show me a different mix" aria-label="New mix">${I.ref}</button>`;
     if (items.length && def.kind !== 'pl') acts += `<button class="dsc-ghost" data-act="playall" data-sh="${id}" data-nav>${PLAY}<span>Play all</span></button>`;
-    if (!ex && (items.length > ROW_MAX || def.static)) acts += `<button class="dsc-ghost" data-act="chip" data-f="${id}" data-nav><span>See all</span>${I.r}</button>`;
+    if (!ex && (items.length > (def.ranked ? 10 : (def.kind === 'live' || def.kind === 'pl') ? ROW_MAX : LIST_MAX) || def.static)) acts += `<button class="dsc-ghost" data-act="chip" data-f="${id}" data-nav><span>See all</span>${I.r}</button>`;
     if (ex) acts += `<button class="dsc-ghost" data-act="chip" data-f="all" data-nav>${I.l}<span>All shelves</span></button>`;
-    if (!d) html = rowWrap(skel(7, def.kind === 'live'), ex);
+    if (!d) html = (def.kind === 'live' || def.kind === 'pl') ? rowWrap(skel(7, def.kind === 'live'), ex) : `<div class="dsc-list">${Array(4).fill('<div class="dsc-tr sk"><span class="dsc-th"></span><span class="dsc-tm"><b></b><small></small></span></div>').join('')}</div>`;
     else if (!items.length) {
       const msg = id === 'live' ? (d.err ? 'Live streams need the YouTube API, which is not available right now.' : 'No live music streams right now. New ones appear here by themselves.')
         : d.err ? 'This shelf needs the YouTube API, which is not available right now.' : 'Nothing found. Tap the refresh icon for a new mix.';
       html = `<div class="dsc-empty">${esc(msg)}</div>`;
     } else {
-      const lim = ex ? items.length : (def.ranked ? 10 : ROW_MAX), shown = items.slice(0, lim);
-      let inner = shown.map((t, i) => def.kind === 'live' ? liveCard(t, i, id) : def.kind === 'pl' ? plCard(t, i) : songCard(t, i, id, def.ranked)).join('');
-      if (!ex && items.length > lim) inner += `<div class="dsc-card dsc-more" role="button" tabindex="0" data-nav data-act="chip" data-f="${id}"><span>See all ${items.length}</span>${I.r}</div>`;
-      html = rowWrap(inner, ex);
+      const songs = def.kind !== 'live' && def.kind !== 'pl', lim = ex ? items.length : (def.ranked ? 10 : songs ? LIST_MAX : ROW_MAX), shown = items.slice(0, lim);
+      if (songs) html = listHTML(shown, id, def.ranked, ex);           /* single songs: list form */
+      else {                                                            /* live streams and playlists: big picture cards */
+        let inner = shown.map((t, i) => def.kind === 'live' ? liveCard(t, i, id) : plCard(t, i)).join('');
+        if (!ex && items.length > lim) inner += `<div class="dsc-card dsc-more" role="button" tabindex="0" data-nav data-act="chip" data-f="${id}"><span>See all ${items.length}</span>${I.r}</div>`;
+        html = rowWrap(inner, ex);
+      }
     }
   }
   sec.innerHTML = `<div class="dsc-sh"><div class="dsc-sht"><h3>${esc(def.label)}</h3>${sub ? `<span class="dsc-sub">${esc(sub)}</span>` : ''}</div><div class="dsc-sha">${acts}</div></div>${html}`;
@@ -568,7 +589,6 @@ function renderHome() {
   $q('#dscSub', ROOT).textContent = ex;
   updNote(); updAge();
 }
-function ensureVisible() { $$('.dsc-shelf', BODY).forEach(s => { if (s.dataset.sh && !S.data[s.dataset.sh]) { const r = s.getBoundingClientRect(); if (r.top < innerHeight) ensure(s.dataset.sh); } }); }
 
 /* ---- detail view: a playlist or a mood / genre */
 function renderDetail() {
@@ -586,20 +606,17 @@ function paintList() {
   const sub = $q('#dscDSub', ROOT);
   if (!v.items) { el.innerHTML = Array(8).fill('<div class="dsc-tr sk"><span class="dsc-ix"></span><span class="dsc-th"></span><span class="dsc-tm"><b></b><small></small></span></div>').join(''); return; }
   if (sub) sub.textContent = (v.items.length ? v.items.length + ' songs' : '') + (v.src === 'cache' || v.src === 'stale' ? ' · saved ' + agoTxt(now() - v.t) : '');
-  el.innerHTML = v.items.length ? v.items.map((t, i) => `<div class="dsc-tr" role="button" tabindex="0" data-nav data-act="playd" data-i="${i}" data-vid="${esc(t.id)}">
-      <span class="dsc-ix">${i + 1}</span><span class="dsc-th"><img src="${thumb(t.id)}" alt="" loading="lazy" decoding="async" draggable="false">${PLAYB}</span>
-      <span class="dsc-tm"><b>${esc(titleOf(t))}</b><small>${esc(artOf(t))}</small></span>
-      <span class="dsc-ta"><button data-act="next" title="Play next" aria-label="Play next">${I.up}</button><button data-act="add" title="Add to queue" aria-label="Add to queue">${I.plus}</button></span></div>`).join('')
+  el.innerHTML = v.items.length ? v.items.map((t, i) => songRow(t, i, '', false, 'playd')).join('')
     : `<div class="dsc-empty">${v.err ? 'This needs the YouTube API, which is not available right now. Try again later.' : 'Nothing found here.'}</div>`;
   syncNow();
 }
 async function openDetail(kind, ref) {
-  v0 = { scroll: S.phone ? scrollY : BODY.scrollTop };
+  v0 = { scroll: BODY.scrollTop };
   const v = S.view = kind === 'mood'
     ? { kind, ref, title: ref.l, kicker: ref.g ? 'Genre' : 'Mood', hue: ref.h, items: null }
     : { kind, ref, title: ref.title, kicker: 'Playlist · ' + ref.ch, hue: hueOf(ref.pl), items: null };
   renderDetail();
-  if (S.phone) window.scrollTo({ top: $q('.dsc-page', PHONE).offsetTop, behavior: 'auto' }); else BODY.scrollTop = 0;
+  BODY.scrollTop = 0;
   await reloadDetail(false);
 }
 let v0 = null;
@@ -611,7 +628,7 @@ async function reloadDetail(force) {
   Object.assign(v, { items: r.items, src: r.src, t: r.t, err: r.err });
   paintList(); updNote(v.err);
 }
-function backHome() { const sc = v0 && v0.scroll; renderHome(); if (S.phone) window.scrollTo({ top: sc || $q('.dsc-page', PHONE).offsetTop, behavior: 'auto' }); else BODY.scrollTop = sc || 0; }
+function backHome() { const sc = v0 && v0.scroll; renderHome(); BODY.scrollTop = sc || 0; }
 
 /* ---- header bits */
 function updAge() {
@@ -652,7 +669,7 @@ function setFilter(f) {
   S.filter = f;
   if (S.view) S.view = null;
   renderHome();
-  if (S.phone) window.scrollTo({ top: $q('.dsc-page', PHONE).offsetTop, behavior: 'auto' }); else BODY.scrollTop = 0;
+  BODY.scrollTop = 0;
 }
 async function refreshAll() {
   if (now() - S.lastRef < COOL) return toast('Just refreshed');
@@ -697,12 +714,13 @@ ROOT.addEventListener('click', e => {
     case 'shref': ensure(sh, true); break;
     case 'retry': S.lastRef = 0; $$('.dsc-shelf', BODY).forEach(s => { const id = s.dataset.sh; if (S.data[id] && S.data[id].err) ensure(id, true); }); if (S.view) reloadDetail(true); break;
     case 'region': { const l = [...new Set([homeRegion(), ...REGIONS])]; S.region = l[(l.indexOf(S.region) + 1) % l.length]; setPref('region', S.region); delete S.data.top10; delete S.data.top50; ['top10', 'top50'].forEach(id => { if ($q(`.dsc-shelf[data-sh="${id}"]`, ROOT)) ensure(id); }); break; }
+    case 'menu': showMenu(a); e.stopPropagation(); break;
     case 'padl': case 'padr': { const row = a.parentNode.querySelector('.dsc-row'); row.scrollBy({ left: (act === 'padl' ? -1 : 1) * row.clientWidth * .85, behavior: 'smooth' }); break; }
-    case 'close': if (S.open) closePanel(); else toPlayer(); break;
+    case 'close': closePanel(); break;
     case 'nprev': prevSong(); break;
     case 'npp': togglePause(); break;
     case 'nnext': nextSong(); break;
-    case 'toplayer': if (S.phone) toPlayer(); else closePanel(); break;
+    case 'toplayer': closePanel(); break;
   }
 });
 $q('#dscStay', ROOT).addEventListener('change', e => { S.stay = e.target.checked; setPref('stay', S.stay); });
@@ -737,21 +755,27 @@ function addTile() {
   const p = HC.querySelector('p'); if (!p) return;
   const b = document.createElement('button'); b.className = 'dsc-hometile'; b.type = 'button';
   b.innerHTML = `<span class="ht-orb">${I.compass}</span><span class="ht-t"><b>Discover</b><small>Live now · Top charts · Moods</small></span><span class="ht-go">${I.r}</span>`;
-  b.onclick = () => { $('home').classList.remove('open'); if (S.phone) setTimeout(openDiscover, 120); else openPanel(); };
+  b.onclick = () => { $('home').classList.remove('open'); openPanel(); };
   p.after(b);
 }
 if (HC) { new MutationObserver(addTile).observe(HC, { childList: true }); addTile(); }
 
 /* ---- keep Live fresh while the window is open / the page is in view (cheap check every 2 min, full search every 8 min) */
 setInterval(() => {
-  if (document.hidden || !(S.open || S.scrolled) || S.view) return;
+  if (document.hidden || !S.open || S.view) return;
   if (S.filter === 'all' || S.filter === 'live') { if ($q('.dsc-shelf[data-sh="live"]', ROOT)) ensure('live'); }
   updAge();
 }, 30000);
+
+/* ---- phone: swiping DOWN on the player opens Discover (swipe up is still the Up next list). The start menu stays on the home button. */
+let dn = null, swipeDownAt = 0;
+addEventListener('pointerdown', e => { dn = (S.phone || mq.matches) && e.target.closest && e.target.closest('#box') && !e.target.closest('button,.bar,#fsctl,input,a') ? { x: e.clientX, y: e.clientY } : null; }, true);
+addEventListener('pointerup', e => { if (dn) { const dx = e.clientX - dn.x, dy = e.clientY - dn.y; if (dy > 70 && dy > Math.abs(dx) * 1.2) swipeDownAt = now(); } dn = null; }, true);
+{ const o = window.showHome; if (typeof o === 'function') window.showHome = function () { if (now() - swipeDownAt < 60 && mq.matches) { swipeDownAt = 0; return openPanel(); } return o.apply(this, arguments); }; }
 
 /* ---- go */
 place();
 updOrb();
 syncNow();
-window.discover = { open: openDiscover, close: closePanel, refresh: refreshAll, state: S, play: playList, quota: () => ({ spentToday: spent(), budget: DAY_BUDGET, down: pref('down', null) }), clearCache() { Object.keys(localStorage).filter(k => k.startsWith(NS)).forEach(k => localStorage.removeItem(k)); } };
+window.discover = { open: openPanel, close: closePanel, refresh: refreshAll, state: S, play: playList, quota: () => ({ spentToday: spent(), budget: DAY_BUDGET, down: pref('down', null) }), clearCache() { Object.keys(localStorage).filter(k => k.startsWith(NS)).forEach(k => localStorage.removeItem(k)); } };
 })();
