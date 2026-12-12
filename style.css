@@ -373,3 +373,6 @@ input[type=range].eq-slider::-webkit-slider-thumb{-webkit-appearance:none;width:
   .lk-btn{height:46px;font-size:14px}
   #box.fs .lk-btn,#box.fs .dl-btn{bottom:calc(env(safe-area-inset-bottom) + 84px)}
 }
+
+/* while two songs trade places the big blurred background lights stand still, so the transition gets the whole graphics budget */
+body.mixing .b,body.mixing .beam,body.mixing .ring i,body.mixing .halo,body.mixing .halo i{animation-play-state:paused}
