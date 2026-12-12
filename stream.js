@@ -29,7 +29,7 @@ let open = 0;
 /* ---------------------------------------------------------------- resolvers */
 let ytP = null;
 const innertube = () => ytP || (ytP = import('youtubei.js')
-  .then(m => m.Innertube.create({ retrieve_player: true, generate_session_locally: true }))
+  .then(m => m.Innertube.create({ retrieve_player: true, generate_session_locally: true, cookie: process.env.YT_COOKIE || undefined }))   // YT_COOKIE (optional): cookies of a spare Google account, sometimes lets a cloud server through YouTube's bot check
   .catch(e => { ytP = null; throw e; }));
 
 async function viaYoutubei(id) {
