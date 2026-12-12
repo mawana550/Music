@@ -1,0 +1,494 @@
+/* mixer.js: the DJ's ears.
+   Loads after brain.js and transitions.js. It does not replace the player, it listens to the songs and then steers the existing hooks:
+
+   1. LISTEN   Each song (the one playing and the next few in the queue) is decoded quietly in the background. The analysis finds where the sound
+               really starts, where the song really "kicks in", the tempo (BPM), the beat grid, the bar lines and the 8-bar phrases. Results are
+               remembered (localStorage 'adjMixDNA'), so a song is only ever analysed once.
+   2. INTRO    startFor() / mergePoint() use that: a song that starts straight away is NOT skipped, a song with silence or a long quiet intro is skipped
+               further (the drop lands when the crossfade ends). Songs that are not analysed yet keep the old Settings value (Skip video intros).
+   3. MIX OUT  limitFor() moves the mix point (the "plays 90 s" time) to the best bar / phrase boundary near it (earlier or later, up to 12 s),
+               preferring a quieter section. The crossfade length becomes a whole number of bars.
+   4. CROSSFADE Incoming deck is shifted so its beats land on the outgoing beats, tempo-matched (max 7 %), phase-locked while it fades, bass swapped
+               (the outgoing bass leaves while the incoming bass arrives), and a true equal-power volume curve.
+   5. EFFECTS  Every effect (built-in sounds, your sound clips, the transition whooshes) is rendered / decoded and "listened to": length, where its hit
+               is, rising / falling, rhythmic, voice-like. For each mix the DJ scores them against the two songs (energy going up or down, drop inside
+               the fade, tempo gap) and plays the best one so that its hit lands exactly on a beat, or plays nothing when nothing fits.
+
+   Switches (Settings > Auto DJ): "AI intro skip", "AI beat-matched crossfade", "AI effect picker". Everything falls back to the old behaviour on any error. */
+(()=>{
+'use strict';
+const LSK='adjMixDNA',CONF=1.7,MAXREC=500;
+const ls={get:(k,d)=>{try{const v=localStorage.getItem(k);return v==null?d:v}catch(e){return d}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+const on=id=>{const e=document.getElementById(id);return !e||e.checked};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const wrap=v=>v-Math.floor(v+.5);                       /* -0.5 .. 0.5 */
+const yieldUI=()=>new Promise(r=>setTimeout(r,0));
+
+/* =============================================================== DSP (pure functions, no page access) */
+/* ch0/ch1: Float32Array PCM (ch1 may be null), sr: sample rate. Returns the song's "DNA". */
+async function analyzePCM(ch0,ch1,sr){
+  const hop=Math.max(1,Math.round(sr/200)),n=Math.floor(ch0.length/hop),fps=sr/hop;
+  if(n<fps*10)return null;                                          /* under 10 s of sound: nothing to learn */
+  const full=new Float32Array(n),lo=new Float32Array(n),hi=new Float32Array(n);
+  let lp=0,prev=0;const a=1-Math.exp(-2*Math.PI*150/sr);
+  for(let f=0;f<n;f++){
+    let sf=0,sl=0,sh=0;const o=f*hop;
+    for(let i=0;i<hop;i++){const x=ch1?(ch0[o+i]+ch1[o+i])*.5:ch0[o+i];lp+=a*(x-lp);const d=x-prev;prev=x;sf+=x*x;sl+=lp*lp;sh+=d*d}
+    full[f]=Math.sqrt(sf/hop);lo[f]=Math.sqrt(sl/hop);hi[f]=Math.sqrt(sh/hop);
+    if(f%30000===29999)await yieldUI();
+  }
+  /* smoothed loudness (0.4 s) with prefix sums */
+  const pre=new Float64Array(n+1);for(let i=0;i<n;i++)pre[i+1]=pre[i]+full[i];
+  const W=Math.round(.4*fps),sm=new Float32Array(n);
+  for(let i=0;i<n;i++){const a0=Math.max(0,i-(W>>1)),b0=Math.min(n,i+(W>>1)+1);sm[i]=(pre[b0]-pre[a0])/(b0-a0)}
+  /* typical level of the song = 75th percentile of the audible part */
+  const samp=[];for(let i=0;i<n;i+=20)if(sm[i]>.002)samp.push(sm[i]);
+  if(samp.length<20)return null;
+  samp.sort((x,y)=>x-y);const lvl=samp[Math.floor(samp.length*.75)];
+  /* where the sound really starts, and where the song really kicks in */
+  const sil=Math.max(.002,.03*lvl),w10=Math.round(.05*fps);
+  let first=0;
+  for(let i=0;i<n-w10;i++){let s=0;for(let k=0;k<w10;k++)s+=full[i+k];if(s/w10>sil){first=i/fps;break}}
+  let main=first;const hold=Math.round(1.5*fps);
+  for(let i=Math.round(first*fps);i<n-hold;i++){
+    if(sm[i]>=.55*lvl){let ok=true;for(let k=0;k<hold;k+=20)if(sm[i+k]<.4*lvl){ok=false;break}if(ok){main=i/fps;break}}
+  }
+  /* energy per second relative to the song's level (for choosing where to mix) */
+  const secs=Math.floor(n/fps),e=[];for(let s=0;s<secs;s++)e.push(Math.round(clamp(sm[Math.min(n-1,Math.round((s+.5)*fps))]/lvl,0,2.5)*100));
+  /* onset strength: low band (kicks) + high band (hats / transients) + full band */
+  const sm3=x=>{const o=new Float32Array(n);for(let i=1;i<n-1;i++)o[i]=(x[i-1]+x[i]+x[i+1])/3;return o};
+  const mean=x=>{let s=0;for(let i=0;i<n;i++)s+=x[i];return s/n+1e-9};
+  const L=sm3(lo),H=sm3(hi),F=sm3(full),rl=mean(L),rh=mean(H),rf=mean(F);
+  const sl=new Float32Array(n),sh=new Float32Array(n),sfu=new Float32Array(n);
+  for(let i=0;i<n;i++){sl[i]=Math.log1p(8*L[i]/rl);sh[i]=Math.log1p(8*H[i]/rh);sfu[i]=Math.log1p(8*F[i]/rf)}
+  const ol=new Float32Array(n),on_=new Float32Array(n);
+  for(let i=2;i<n;i++){ol[i]=Math.max(0,sl[i]-sl[i-2]);on_[i]=ol[i]+.6*Math.max(0,sh[i]-sh[i-2])+.5*Math.max(0,sfu[i]-sfu[i-2])}
+  const loc=new Float32Array(n),lw=Math.round(fps);               /* remove the slow average so only the beat peaks stay */
+  {let s=0;for(let i=0;i<n;i++){s+=on_[i];if(i>=2*lw)s-=on_[i-2*lw];loc[i]=s/Math.min(i+1,2*lw)}}
+  const env=new Float32Array(n);for(let i=0;i<n;i++)env[i]=Math.max(0,on_[i]-loc[i]);
+  const envS=new Float32Array(n);for(let i=1;i<n-1;i++)envS[i]=.25*env[i-1]+.5*env[i]+.25*env[i+1];
+  await yieldUI();
+  /* tempo: autocorrelation with a gentle preference for 90..160 BPM, then a fine comb search for exact BPM + phase */
+  const r0=Math.max(0,Math.round((first+.5)*fps)),r1=Math.min(n,r0+Math.round(150*fps)),m=r1-r0;
+  if(m<fps*12)return{v:1,bpm:0,conf:0,first:+first.toFixed(2),main:+main.toFixed(2),lvl:+lvl.toFixed(4),dur:+(n/fps).toFixed(1),e};
+  const lagMin=Math.round(60/190*fps),lagMax=Math.round(60/62*fps);
+  let bestLag=0,bestV=-1;
+  for(let lag=lagMin;lag<=lagMax;lag++){
+    let s=0;for(let i=r0;i+lag<r1;i++)s+=envS[i]*envS[i+lag];
+    s/=(m-lag);const bpm=60*fps/lag,w=Math.exp(-.5*Math.pow(Math.log2(bpm/118)/.75,2));
+    if(s*w>bestV){bestV=s*w;bestLag=lag}
+  }
+  let mAvg=0;for(let i=r0;i<r1;i++)mAvg+=envS[i];mAvg/=m;
+  const bpm0=60*fps/bestLag;let bpm=bpm0,bestS=-1,bestPh=0;
+  for(let b=bpm0*.97;b<=bpm0*1.03;b+=bpm0*.0006){
+    const Pf=60*fps/b;
+    for(let ph=0;ph<Pf;ph+=1){
+      let s=0;
+      for(let x=r0+ph;x<r1;x+=Pf)s+=envS[Math.round(x)];
+      if(s>bestS){bestS=s;bestPh=ph;bpm=b}
+    }
+  }
+  const P=60*fps/bpm,nb=Math.floor((r1-r0)/P),conf=nb>8?bestS/(mAvg*nb+1e-9):0;
+  /* beat positions (seconds) and bar line: the beat of the bar that carries the strongest kicks and section changes */
+  const beat0=(r0+bestPh)/fps,Bs=60/bpm;
+  const beats=[];for(let k=0;;k++){const t=beat0+k*Bs;if(t*fps>=n-2)break;beats.push(t)}
+  const secChange=t=>{const i=Math.round(t*fps),w=Math.round(2*fps);if(i-w<0||i+w>=n)return 0;let a1=0,b1=0;for(let k=0;k<w;k+=5){a1+=sm[i-w+k];b1+=sm[i+k]}return Math.max(0,(b1-a1)/(w/5)/lvl)};
+  const acc=[0,0,0,0],chg=[0,0,0,0];
+  beats.forEach((t,k)=>{const i=Math.round(t*fps);let pkv=0;for(let q=0;q<10&&i+q<n;q++)pkv=Math.max(pkv,L[i+q]);acc[k%4]+=pkv;chg[k%4]+=secChange(t)});
+  const zs=v=>{const mu=v.reduce((p,q)=>p+q,0)/v.length,sd=Math.sqrt(v.reduce((p,q)=>p+(q-mu)*(q-mu),0)/v.length)||1;return v.map(x=>(x-mu)/sd)};
+  const na=zs(acc),nc=zs(chg);let dj=0,dv=-1e9;for(let j=0;j<4;j++){const v=na[j]+.6*nc[j];if(v>dv){dv=v;dj=j}}
+  const bar0=beat0+dj*Bs,barLen=4*Bs,pc=new Array(8).fill(0);
+  for(let k=0;;k++){const t=bar0+k*barLen;if(t*fps>=n-2)break;if(t>=0)pc[((k%8)+8)%8]+=secChange(t)}
+  let ph8=0,pv=-1;for(let j=0;j<8;j++)if(pc[j]>pv){pv=pc[j];ph8=j}
+  return{v:1,bpm:+bpm.toFixed(2),a:+bar0.toFixed(3),ph:ph8,conf:+conf.toFixed(2),first:+first.toFixed(2),main:+main.toFixed(2),lvl:+lvl.toFixed(4),dur:+(n/fps).toFixed(1),e};
+}
+
+/* short sound -> features: how long, where the hit is, rising / falling, rhythmic, bright, voice-like */
+function fxFeatures(x,sr){
+  const hop=Math.max(1,Math.round(sr*.01)),n=Math.floor(x.length/hop);if(n<3)return null;
+  const rms=new Float32Array(n),zc=new Float32Array(n);
+  for(let f=0;f<n;f++){let s=0,z=0,p=0;for(let i=0;i<hop;i++){const v=x[f*hop+i];s+=v*v;if((v>0)!==(p>0))z++;p=v}rms[f]=Math.sqrt(s/hop);zc[f]=z/hop*sr/2}
+  let pk=0,pi=0;for(let f=0;f<n;f++)if(rms[f]>pk){pk=rms[f];pi=f}
+  if(pk<1e-5)return null;
+  let a0=0,a1=n-1;while(a0<n-1&&rms[a0]<.05*pk)a0++;while(a1>0&&rms[a1]<.05*pk)a1--;
+  const dur=Math.max(.02,(a1-a0+1)*.01),peakT=pi*.01;
+  let t10=a0,t90=a0;for(let f=a0;f<=pi;f++){if(rms[f]<.1*pk)t10=f;if(rms[f]<.9*pk)t90=f}
+  const attack=Math.max(0,(t90-t10)*.01);
+  const third=Math.max(1,Math.floor((a1-a0+1)/3));let first3=0,last3=0;
+  for(let k=0;k<third;k++){first3+=rms[a0+k];last3+=rms[Math.max(a0,a1-k)]}
+  const rise=(last3-first3)/third/pk;
+  let pulses=0,lastP=-99;                                            /* sudden jumps up = separate hits / chops */
+  for(let f=Math.max(1,a0);f<a1;f++)if(rms[f]>.35*pk&&rms[f-1]<.5*rms[f]&&f-lastP>8){pulses++;lastP=f}
+  let cs=0,cw=0;for(let f=a0;f<=a1;f++){cs+=zc[f]*rms[f];cw+=rms[f]}
+  const bright=clamp((cw?cs/cw:0)/(sr/2)*4,0,1);                    /* rough 0..1 */
+  const rel=peakT/dur;let kind;
+  if(pulses>=4&&dur<5)kind='rhythm';
+  else if(rise>.3&&rel>.55&&attack>.15)kind='riser';
+  else if(attack<.08&&rel<.3&&dur<1.5)kind='hit';
+  else if(rise<-.3&&rel<.4)kind='down';
+  else if(attack<.08&&rel<.3&&dur<2.5)kind='hit';
+  else if(dur>=.25&&dur<=3&&bright>.04&&bright<.5&&pulses>=1)kind='voice';
+  else kind='sweep';
+  return{kind,dur:+dur.toFixed(2),peak:+peakT.toFixed(2),hit:+clamp(peakT/dur,0,1).toFixed(2),rise:+rise.toFixed(2),pulses,bright:+bright.toFixed(2)};
+}
+
+/* =============================================================== song DNA store */
+let DNA={};try{DNA=JSON.parse(ls.get(LSK,'{}'))||{}}catch(e){DNA={}}
+const order=Object.keys(DNA);
+const saveDNA=()=>{
+  while(order.length>MAXREC){delete DNA[order.shift()]}
+  ls.set(LSK,JSON.stringify(DNA));
+};
+const fails={},busy=new Set();
+const goodGrid=r=>!!(r&&r.bpm&&r.conf>=CONF&&r.a!=null);
+const eAt=(r,t)=>{if(!r||!r.e||!r.e.length)return .8;const i=clamp(Math.floor(t),0,r.e.length-1);return r.e[i]/100};
+
+async function readCapped(url,cap){
+  const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),25000);
+  try{
+    const r=await fetch(url,{headers:{Range:'bytes=0-'+(cap-1)},signal:ctl.signal,cache:'force-cache'});
+    if(!r.ok&&r.status!==206)throw new Error('http '+r.status);
+    if(!r.body||!r.body.getReader)return await r.arrayBuffer();
+    const rd=r.body.getReader(),parts=[];let tot=0;
+    for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);tot+=value.length;if(tot>=cap){try{rd.cancel()}catch(e){}break}}
+    const out=new Uint8Array(Math.min(tot,cap));let o=0;for(const p of parts){const take=Math.min(p.length,out.length-o);out.set(p.subarray(0,take),o);o+=take;if(o>=out.length)break}
+    return out.buffer;
+  }finally{clearTimeout(to)}
+}
+function urlsFor(id){
+  const u=[];
+  try{if(typeof window.CatalogURL==='function'){const c=window.CatalogURL(id);if(c)u.push(c)}}catch(e){}
+  try{if(window.Decks&&window.Decks.streamUrl)u.push(window.Decks.streamUrl(id))}catch(e){}
+  return u;
+}
+const decode=buf=>new Promise((res,rej)=>{try{const p=AC.decodeAudioData(buf,res,rej);if(p&&p.then)p.then(res,rej)}catch(e){rej(e)}});
+async function analyzeTrack(t){
+  const id=t&&t.id;if(!id||DNA[id]||busy.has(id)||(fails[id]||0)>=2||typeof AC==='undefined'||!AC)return;
+  busy.add(id);
+  try{
+    let buf=null;
+    for(const u of urlsFor(id)){
+      try{const raw=await readCapped(u,2400000);buf=await decode(raw);if(buf)break}catch(e){}
+    }
+    if(!buf)throw new Error('no audio');
+    const rec=await analyzePCM(buf.getChannelData(0),buf.numberOfChannels>1?buf.getChannelData(1):null,buf.sampleRate);
+    if(!rec)throw new Error('too short');
+    DNA[id]=rec;order.push(id);saveDNA();
+  }catch(e){fails[id]=(fails[id]||0)+1}
+  finally{busy.delete(id)}
+}
+let chain=Promise.resolve();
+function listenAhead(){
+  try{ensureFx();
+    if(!on('mixAI')&&!on('mixBeat')&&!on('mixFx'))return;
+    const list=[queue[idx],queue[idx+1],queue[idx+2],queue[idx+3]].filter(Boolean);
+    list.forEach(t=>{if(!DNA[t.id]&&!busy.has(t.id))chain=chain.then(()=>analyzeTrack(t)).then(()=>yieldUI())});
+  }catch(e){}
+}
+
+/* =============================================================== mix planning */
+const userFade=()=>{const mf=+ls.get('adjManualFade',0);return mf>1?Math.min(30,mf):Math.max(8,(typeof fadeLen==='function'?fadeLen():8))};
+const planCache=new Map();
+/* ro = outgoing song DNA (may be missing), ri = incoming DNA */
+function planMix(ro,ri){
+  const key=(ro?ro.a+'/'+ro.bpm:'-')+'|'+(ri?ri.a+'/'+ri.bpm+'/'+ri.main+'/'+ri.first:'-')+'|'+userFade();
+  if(planCache.has(key))return planCache.get(key);
+  let F=userFade(),r=1,match=false,fold=1;
+  const gO=goodGrid(ro),gI=goodGrid(ri);
+  if(gO){const bar=240/ro.bpm;F=Math.max(2,Math.round(F/bar))*bar}
+  if(gO&&gI){
+    let best=null;
+    [1,2,.5].forEach(m=>{const q=ro.bpm/(ri.bpm*m);if(!best||Math.abs(q-1)<Math.abs(best.q-1))best={q,m}});
+    if(Math.abs(best.q-1)<=.07){match=true;r=best.q;fold=best.m}
+    else F=Math.min(F,Math.max(4,240/ro.bpm*2));                   /* tempos far apart: shorter blend, an effect will cover it */
+  }
+  let E=null,D=null;
+  if(ri){
+    D=ri.main;
+    let raw=Math.max(ri.first,D-F*r);
+    if(gI){const bl=240/ri.bpm,k=Math.floor((raw+.15-ri.a)/bl);raw=ri.a+k*bl}      /* the bar line at or just before it */
+    E=clamp(raw,0,45);
+    if(E<.3)E=0;
+  }
+  const out={F,r,match,fold,E,D,gO,gI};
+  planCache.set(key,out);if(planCache.size>60)planCache.delete(planCache.keys().next().value);
+  return out;
+}
+const dnaOf=t=>t&&DNA[t.id];
+
+/* ---- intro skip: the song that will be heard (incoming) */
+const _startFor=window.startFor,_mergePoint=window.mergePoint;
+function entryFor(t){
+  try{
+    if(!on('mixAI')||!djOn||!$('smart').checked||!t)return null;
+    if(learned&&learned[t.id]!=null)return null;                     /* your own saved start always wins */
+    const ri=dnaOf(t);if(!ri)return null;
+    const ro=dnaOf(queue[idx]&&queue[idx].id!==t.id?queue[idx]:null);
+    const p=planMix(ro,ri);
+    return p.E==null?null:p;
+  }catch(e){return null}
+}
+window.startFor=function(t){const p=entryFor(t);return p?p.E:_startFor.apply(this,arguments)};
+window.mergePoint=function(t){
+  const p=entryFor(t);
+  if(!p)return _mergePoint.apply(this,arguments);
+  const r=dnaOf(t),why=p.E<.5?'AI: starts straight away':('AI: intro to '+(r.main).toFixed(0)+'s');
+  return{start:p.E,why};
+};
+
+/* ---- mix point: the outgoing song */
+const _limitFor=window.limitFor,lim=new Map();
+window.limitFor=function(d,s,i){
+  const L0=_limitFor.apply(this,arguments);
+  try{
+    if(!on('mixBeat')||!djOn||L0>=d-1.5)return L0;
+    const id=deckVid[i],t=queue.find(q=>q.id===id),ro=t&&dnaOf(t);
+    if(!goodGrid(ro))return L0;
+    const ft=fadeLen();if(L0-s<2.2*ft)return L0;
+    let c=0;try{c=P[i].getCurrentTime()||0}catch(e){}
+    const key=id+'|'+Math.round(s)+'|'+Math.round(L0);
+    if(lim.has(key))return lim.get(key);
+    const nxt=queue[(idx+1)%queue.length],p=planMix(ro,dnaOf(nxt)),F=p.F,bl=240/ro.bpm;
+    const M0=L0-ft,aEnd=ro.dur-3;                                    /* only choose inside what was analysed */
+    let best=null;
+    for(let k=Math.floor((M0-12-ro.a)/bl);;k++){
+      const m=ro.a+k*bl;if(m>M0+12)break;if(m<s+20||m<c+1.5||m+F>d-.5||m+F>aEnd)continue;
+      const kk=k-ro.ph,p8=((kk%8)+8)%8===0,p4=((kk%4)+4)%4===0;
+      let e=0,cnt=0;for(let x=m;x<m+F;x+=1){e+=eAt(ro,x);cnt++}e/=Math.max(1,cnt);
+      const sc=-Math.abs(m-M0)/12*.9+(p8?.6:p4?.3:0)+.35*(1-clamp(e,0,1.2)/1.2);
+      if(!best||sc>best.sc)best={sc,m};
+    }
+    let L=L0;
+    if(best)L=Math.min(d,best.m+ft);
+    lim.set(key,L);if(lim.size>40)lim.delete(lim.keys().next().value);
+    return L;
+  }catch(e){return L0}
+};
+
+/* =============================================================== effect library: listen to every effect once */
+const FXP={};                                                         /* id -> {kind,dur,peak,hit,...,src} */
+const PROFILE_KEY='adjFxDNA';
+let storedFx={};try{storedFx=JSON.parse(ls.get(PROFILE_KEY,'{}'))||{}}catch(e){}
+/* built-in synthetic pads: hand-tuned fallback profile in case offline rendering is not possible */
+const STATIC={kick:{kind:'hit',dur:.4,peak:.01,hit:.02,bright:.1},snare:{kind:'hit',dur:.25,peak:.01,hit:.04,bright:.6},hat:{kind:'hit',dur:.1,peak:.01,hit:.05,bright:.9},
+  clap:{kind:'hit',dur:.25,peak:.01,hit:.05,bright:.5},horn:{kind:'voice',dur:1.5,peak:.7,hit:.45,bright:.3},scratch:{kind:'rhythm',dur:1,peak:.2,hit:.2,bright:.4},
+  riser:{kind:'riser',dur:2.5,peak:2,hit:.9,rise:.8,bright:.6},backspin:{kind:'down',dur:1.4,peak:.1,hit:.1,rise:-.6,bright:.5},chiki:{kind:'rhythm',dur:.9,peak:.2,hit:.2,bright:.5}};
+/* the transition sounds from transitions.js: rendered offline at 4 s and measured */
+const KITS=['whoosh','soft','swell','boom','warp','cube','flip','strobe','drain','grid','glass','sparkle'];
+const KITSTATIC={whoosh:{kind:'sweep',hit:.5},soft:{kind:'sweep',hit:.6},swell:{kind:'riser',hit:.9},boom:{kind:'riser',hit:.5},warp:{kind:'riser',hit:.85},cube:{kind:'riser',hit:.8},
+  flip:{kind:'sweep',hit:.5},strobe:{kind:'rhythm',hit:.85},drain:{kind:'down',hit:.1},grid:{kind:'riser',hit:.9},glass:{kind:'sweep',hit:.5},sparkle:{kind:'sweep',hit:.5}};
+async function renderKit(k){
+  const kit=window.vfxKit;if(!kit||!kit[k]||typeof OfflineAudioContext==='undefined')return null;
+  const sr=22050,d=4,off=new OfflineAudioContext(1,sr*(d+1),sr);
+  kit[k](off,off.destination,0,d);const b=await off.startRendering();
+  return fxFeatures(b.getChannelData(0),sr);
+}
+async function profileAll(){
+  try{
+    for(const k of KITS){const id='kit:'+k;if(FXP[id])continue;
+      let f=storedFx[id];if(!f){try{f=await renderKit(k)}catch(e){}if(f){storedFx[id]=f}}
+      FXP[id]=Object.assign({id,src:'kit',name:k},KITSTATIC[k],f||{})}
+    ls.set(PROFILE_KEY,JSON.stringify(storedFx));
+  }catch(e){}
+}
+async function profilePad(p){
+  const id='pad:'+p.id;if(FXP[id])return FXP[id];
+  let f=null;
+  if(p.s==='file'||p.s==='url'){
+    const key=id+':'+(p.u||'')+':'+(p.s==='file'?(ls.get('adjPad:'+p.id,'')||'').length:0);
+    f=storedFx[key];
+    if(!f){try{if(!cache[p.id])cache[p.id]=await loadClip(p);const b=cache[p.id];
+      f=fxFeatures(b.getChannelData(0),b.sampleRate);if(f){f.kind=(f.kind==='sweep'||f.kind==='hit')&&f.dur>=.3&&f.dur<=3.5?'voice':f.kind;storedFx[key]=f}}catch(e){}}
+    FXP[id]=Object.assign({id,src:'pad',pad:p,name:p.n,kind:'voice',dur:1,peak:.3,hit:.3,bright:.35},f||{});
+  }else FXP[id]=Object.assign({id,src:'pad',pad:p,name:p.n},STATIC[p.s]||{kind:'hit',dur:.5,peak:.05,hit:.1});
+  return FXP[id];
+}
+async function listenToEffects(){
+  try{await profileAll();for(const p of pads)await profilePad(p);ls.set(PROFILE_KEY,JSON.stringify(storedFx))}catch(e){}
+}
+const recent=[];let fxState=0;
+function ensureFx(){if(fxState||typeof AC==='undefined'||!AC)return;fxState=1;listenToEffects()}
+
+/* score every effect against this mix. ctx: {F, drop (s into fade or null), dE (incoming end energy - outgoing start energy), matched, gap(tempo gap 0..), eOut, eIn} */
+function pickEffect(ctx){
+  const list=Object.values(FXP).filter(x=>x&&x.kind);if(!list.length)return null;
+  const hasDrop=ctx.drop!=null&&ctx.drop>.25*ctx.F&&ctx.drop<=ctx.F+.8;
+  let best=null;
+  for(const x of list){
+    let s=0;const k=x.kind;
+    if(hasDrop)s=k==='riser'?1:(k==='hit'?.75:(k==='sweep'?.4:(k==='voice'?.15:.1)));
+    else if(ctx.dE<-.25)s=k==='down'?1:(k==='sweep'?.6:(k==='hit'?.12:.2));
+    else if(ctx.eOut>.85&&ctx.eIn>.85)s=k==='rhythm'?(ctx.matched?.8:.2):(k==='sweep'?.6:(k==='hit'?.55:(k==='voice'?.4:.3)));
+    else s=k==='sweep'?.7:(k==='hit'?.45:(k==='voice'?.4:(k==='rhythm'?.35:.3)));
+    if(!ctx.matched&&ctx.gap>.07){if(k==='down'||k==='sweep'||k==='riser')s+=.25;if(k==='rhythm')s-=.5}
+    if(x.src==='pad'&&x.dur>ctx.F*.8)s-=.5;
+    if(k==='voice'&&!ctx.matched)s-=.3;
+    if(k==='hit'&&x.bright>.8)s-=.15;                                   /* hats alone are too small to be "the" effect */
+    const rp=recent.indexOf(x.id);if(rp>=0)s-=.5-rp*.08;
+    s+=Math.random()*.06;
+    if(!best||s>best.s)best={x,s};
+  }
+  if(!best||best.s<.45)return null;
+  return best.x;
+}
+
+/* play one effect so that its "hit" lands at tHit seconds from now (audio clock, exact even with the screen off) */
+function playEffect(x,tHit,F){
+  const t0=AC.currentTime+.03;
+  if(x.src==='kit'){
+    let d,start;
+    if(x.kind==='down'){d=clamp(F*.8,1.2,10);start=F*.1}
+    else if(x.kind==='riser'){d=clamp(tHit/Math.max(.3,x.hit||.8),1.2,10);start=Math.max(0,tHit-(x.hit||.8)*d)}
+    else{d=clamp(F*.7,1.2,10);start=Math.max(0,tHit-(x.hit||.5)*d)}
+    const g=AC.createGain();g.gain.value=.9;g.connect(mg);
+    window.vfxKit[x.name](AC,g,t0+start,d);return;
+  }
+  const p=x.pad,hit=AC.createGain();hit.gain.value=p.v==null?1:p.v;hit.connect(mg);
+  if(p.s==='file'||p.s==='url'){
+    const b=cache[p.id];if(!b)return;
+    const s=AC.createBufferSource();s.buffer=b;s.connect(hit);s.start(t0+Math.max(0,tHit-(x.peak||0)));return;
+  }
+  OUT=hit;
+  try{
+    const st=t0+Math.max(0,tHit-(x.peak||0));
+    if(p.s==='riser'){const d=clamp(tHit,1,8);S.riser(t0+Math.max(0,tHit-d),d)}
+    else if(S[p.s])S[p.s](st,2);
+  }finally{OUT=null}
+}
+
+/* =============================================================== the live mix */
+const elOf=p=>p&&((p.__cat&&p.__el)||p.el||p.__el)||null;
+const loOf=p=>p&&p._lo||null;
+let curMix=null;
+function endMix(x){
+  if(!x||x.__ended)return;x.__ended=true;
+  try{clearInterval(x.__lock)}catch(e){}
+  [x.out,x.inn].forEach(i=>{const p=P[i],el=elOf(p);
+    try{if(el&&x.__pp&&x.__pp[i]!=null){el.preservesPitch=el.webkitPreservesPitch=x.__pp[i]}}catch(e){}
+    try{const lo=loOf(p);if(lo){lo.gain.cancelScheduledValues(AC.currentTime);lo.gain.setTargetAtTime(0,AC.currentTime,.05)}}catch(e){}});
+  try{P[x.inn].setPlaybackRate(1)}catch(e){}
+}
+function startMix(x){
+  if(x.__mix)return;x.__mix=true;
+  const outT=queue.find(q=>q.id===deckVid[x.out]),inT=queue.find(q=>q.id===deckVid[x.inn]),ro=dnaOf(outT),ri=dnaOf(inT);
+  const pOut=P[x.out],pIn=P[x.inn];
+  const info={};
+  const beatOn=on('mixBeat'),gO=goodGrid(ro),gI=goodGrid(ri);
+  const plan=planMix(ro,ri);
+  if(beatOn&&gO&&plan.F>0&&Math.abs(plan.F-x.f)>.05)x.f=plan.F;   /* whole bars */
+  const cOut=pOut.getCurrentTime()||0;let cIn=pIn.getCurrentTime()||0;
+  let rate=1,Bo=0,Bi=0;
+  if(beatOn&&gO&&gI&&plan.match){
+    rate=plan.r;Bo=60/ro.bpm;Bi=60/(ri.bpm*plan.fold);
+    /* shift the incoming deck by up to one beat so the beats coincide */
+    const ph=wrap(((cIn-ri.a)/Bi)-((cOut-ro.a)/Bo));
+    const shift=-ph*Bi;
+    if(Math.abs(shift)>.02&&Math.abs(shift)<Bi*.75&&cIn+shift>=0){try{pIn.seekTo(cIn+shift,true);cIn+=shift}catch(e){}}
+    x.__pp={};[x.out,x.inn].forEach(i=>{const el=elOf(P[i]);if(el){x.__pp[i]=el.preservesPitch;try{el.preservesPitch=el.webkitPreservesPitch=true}catch(e){}}});
+    try{pIn.setPlaybackRate(rate)}catch(e){}
+    info.sync=true;
+  }
+  /* bass swap */
+  try{
+    const lo=loOf(pOut),li=loOf(pIn),t=AC.currentTime+.02,F=x.f;
+    if(beatOn&&lo&&li){
+      lo.gain.cancelScheduledValues(t);li.gain.cancelScheduledValues(t);
+      lo.gain.setValueAtTime(0,t);lo.gain.linearRampToValueAtTime(-22,t+F*.5);
+      li.gain.setValueAtTime(-22,t);li.gain.setValueAtTime(-22,t+F*.5);li.gain.linearRampToValueAtTime(0,t+F*.75);
+    }
+  }catch(e){}
+  /* keep the beats locked while fading, then return the incoming song to its own speed */
+  const t0=performance.now();
+  if(beatOn)x.__lock=setInterval(()=>{
+    try{
+      if(fd!==x){endMix(x);return}
+      const u=(performance.now()-t0)/(x.f*1000);
+      if(u>=1){endMix(x);return}
+      if(info.sync){
+        const co=pOut.getCurrentTime()||0,ci=pIn.getCurrentTime()||0;
+        const e=wrap(((ci-ri.a)/Bi)-((co-ro.a)/Bo));
+        let r=rate;
+        if(u>.55){const q=clamp((u-.55)/.45,0,1),s=q*q*(3-2*q);r=rate+(1-rate)*s}
+        else r=rate*(1-clamp(e*.08,-.03,.03));
+        pIn.setPlaybackRate(r);
+      }
+    }catch(er){}
+  },250);
+  /* the effect */
+  if(on('mixFx')){
+    try{pads.forEach(p=>{if(!FXP['pad:'+p.id])profilePad(p)})}catch(e){}
+    x.sfxDone=1;                                                    /* the DJ now decides the effect: no random transition sound on top */
+    try{
+      const F=x.f,cI=pIn.getCurrentTime()||0;
+      let drop=null;if(ri&&ri.main>cI+.3)drop=(ri.main-cI)/rate;
+      const eOut=ro?eAt(ro,cOut):.8,eIn=ri?eAt(ri,cI+F*rate):.8,dE=eIn-eOut;
+      const ctx={F,drop,dE,eOut,eIn,matched:!!info.sync,gap:gO&&gI?Math.abs(Math.log(ro.bpm/ri.bpm)):0};
+      const fx=pickEffect(ctx);
+      if(fx){
+        let tHit;
+        if(drop!=null&&drop>.25*F&&drop<=F+.8)tHit=drop;
+        else if(gO){const bl=240/ro.bpm;let best=F*.5;for(let k=0;k<64;k++){const tt=ro.a+k*bl-cOut;if(tt>F*.3){best=tt;break}}tHit=Math.min(best,F*.9)}
+        else tHit=F*.5;
+        playEffect(fx,Math.max(.2,tHit),F);
+        recent.unshift(fx.id);recent.length=Math.min(recent.length,3);
+        info.fx=fx;
+      }
+    }catch(e){}
+  }
+  try{
+    if(typeof say==='function'){
+      const bits=[];
+      if(info.sync)bits.push(ro.bpm.toFixed(0)+(Math.abs(rate-1)>.004?' → '+(ri.bpm*plan.fold*rate).toFixed(0):'')+' BPM matched');
+      else if(beatOn&&gO&&gI)bits.push('tempos too far apart: quick blend');
+      if(info.fx)bits.push(info.fx.name+' effect');else if(on('mixFx'))bits.push('no effect fits');
+      if(bits.length)say('Mix: '+bits.join(', '),[],2600);
+    }
+  }catch(e){}
+  curMix=x;
+}
+/* the existing hooks */
+const _fe=window.fadeEffects;
+window.fadeEffects=function(x){
+  if(x&&x.m==='blend'&&(on('mixBeat')||on('mixFx'))){
+    try{startMix(x);if(on('mixFx'))return}catch(e){}
+  }
+  return _fe.apply(this,arguments);
+};
+/* before the fade: make sure the standby deck starts at the planned entry point (analysis may have finished after it was loaded) */
+const _bf=window.beginFade;
+window.beginFade=function(f){
+  try{
+    if(!fading&&djOn&&pre&&on('mixAI')){
+      const t=queue[pre.i],p=entryFor(t);
+      if(p&&p.E!=null){
+        const cur=pre.inn,have=st[cur]||0;
+        if(Math.abs(p.E-have)>.4){st[cur]=p.E;try{P[cur].seekTo(p.E,true)}catch(e){}}
+      }
+    }
+  }catch(e){}
+  return _bf.apply(this,arguments);
+};
+
+/* =============================================================== when to listen */
+const _ot=window.onTrack;
+window.onTrack=function(){const r=_ot.apply(this,arguments);listenAhead();return r};
+setInterval(()=>{if(running&&!document.hidden)listenAhead()},15000);
+
+/* settings switches (kept with the other Auto DJ settings) */
+(function(){
+  const host=document.getElementById('smart');if(!host||!host.parentNode)return;
+  const box=document.createElement('div');
+  box.innerHTML=
+    '<label><input type="checkbox" id="mixAI" checked> AI intro skip: listen to each song, do not skip songs that start straight away, skip longer silent / slow intros</label>'+
+    '<label><input type="checkbox" id="mixBeat" checked> AI crossfade: match tempo and beats, mix at bar and phrase ends, bass swap</label>'+
+    '<label><input type="checkbox" id="mixFx" checked> AI effects: the DJ listens to every effect and plays the one that fits the mix</label>'+
+    '<small id="mixStat" style="display:block;opacity:.6;margin:2px 0 6px"></small>';
+  host.parentNode.parentNode.insertBefore(box,host.parentNode.nextSibling);
+  ['mixAI','mixBeat','mixFx'].forEach(id=>{const e=document.getElementById(id),v=ls.get('adj_'+id,'1');e.checked=v!=='0';e.onchange=()=>{ls.set('adj_'+id,e.checked?'1':'0');planCache.clear();lim.clear()}});
+  const stat=()=>{const s=document.getElementById('mixStat');if(s)s.textContent='Songs learned: '+Object.keys(DNA).length+' · effects heard: '+Object.keys(FXP).length};
+  setInterval(stat,4000);stat();
+})();
+
+window.MIX_POW=1.1;                                                 /* equal-power curve (app.js, decks.js and catalog.js read this) */
+window.MixBrain={analyzePCM,fxFeatures,planMix,pickEffect,dna:()=>DNA,fx:()=>FXP,listen:analyzeTrack};
+})();
