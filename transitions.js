@@ -138,6 +138,7 @@ function playSfx(name,d,delay){
     (SFX[k]||SFX.whoosh)(c,o,t,Math.max(.5,Math.min(d,10)))}catch(e){}
 }
 window.vfxSfx=playSfx;
+window.vfxKit=SFX;                                              /* mixer.js listens to these and picks one per mix */
 
 /* ------------------------------------------------------------------ hooks used by app.js */
 window.vfxStart=function(x){                                   /* the audio fade has just begun */
