@@ -9,7 +9,11 @@ const LABEL={
   doors:'Doors',window:'Window',grid:'Grid',slice:'Scrolling slice',flip:'Flip',flip3d:'Flip 3D',warp:'Warp',warpspeed:'Warp speed',
   boom:'Boom',satellite:'Satellite',drain:'Drain',strobe:'Strobe',glass:'Glass',colorswap:'Color swap'
 };
-const NAMES=Object.keys(LABEL).filter(n=>n!=='fade');       /* "fade" is the plain fallback and its own choice */
+const NAMES=Object.keys(LABEL).filter(n=>n!=='fade');
+/* Blur / brightness filters on a full-screen picture are heavy for phones and older laptops: Auto leaves them out there (you can still pick them by hand). */
+const HEAVY=['blur','warp','warpspeed','glass','colorswap','boom','strobe'];
+const LOW=(()=>{try{return matchMedia('(pointer:coarse)').matches||(navigator.hardwareConcurrency||8)<=4||(navigator.deviceMemory||8)<=4}catch(e){return false}})();
+const AUTO=LOW?NAMES.filter(n=>!HEAVY.includes(n)):NAMES;       /* "fade" is the plain fallback and its own choice */
 const KEY='adjVfx',KEYS='adjVfxSfx';
 const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 const get=()=>ls.get(KEY)||'auto';
@@ -19,7 +23,7 @@ function pick(){
   const c=get();
   if(c==='off'||c==='fade')return'fade';
   if(NAMES.includes(c))return c;
-  if(!bag.length){bag=[...NAMES].sort(()=>Math.random()-.5);if(bag[bag.length-1]===last)bag.reverse()}   /* every one gets used before any repeats */
+  if(!bag.length){bag=[...AUTO].sort(()=>Math.random()-.5);if(bag[bag.length-1]===last)bag.reverse()}   /* every one gets used before any repeats */
   return last=bag.pop();
 }
 const el=i=>document.getElementById(i?'dB':'dA');
@@ -27,7 +31,7 @@ const wrap=()=>document.querySelector('.vwrap');
 function clear(e){if(!e)return;const s=e.style;
   s.transform=s.clipPath=s.webkitClipPath=s.filter=s.zIndex=s.transformOrigin=s.willChange='';
   s.maskImage=s.webkitMaskImage=s.maskSize=s.webkitMaskSize=s.maskRepeat=s.webkitMaskRepeat=s.maskPosition=s.webkitMaskPosition='';}
-function reset(){clear(el(0));clear(el(1));const w=wrap();if(w)w.style.perspective=''}
+function reset(){clear(el(0));clear(el(1));const w=wrap();if(w)w.style.perspective='';document.body.classList.remove('mixing')}
 const pc=n=>(Math.round(n*100)/100)+'%';
 const r2=n=>Math.round(n*100)/100;
 const ez=p=>p*p*(3-2*p);
@@ -137,6 +141,7 @@ window.vfxSfx=playSfx;
 
 /* ------------------------------------------------------------------ hooks used by app.js */
 window.vfxStart=function(x){                                   /* the audio fade has just begun */
+  document.body.classList.add('mixing');
   if(!x.vfx)x.vfx=pick();
   const delay=Math.max(0,(x.t0-Date.now())/1000);
   if(!x.sfxDone){x.sfxDone=1;playSfx(x.vfx,x.f,delay)}
