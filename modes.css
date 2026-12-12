@@ -1,0 +1,13 @@
+/* modes.css: one drop-down for Manual / DJ off / DJ on / Offline; My List moved into Settings and Effects */
+#bOff,#bDJ,#bMan,#bMyList,#tools>.sep{display:none!important}   /* still in the page: other code clicks them */
+#tools #bMode{display:inline-flex;align-items:center;gap:6px;width:auto;height:35px;border-radius:20px;padding:0 12px 0 14px;white-space:nowrap;font-size:13px;font-weight:700}
+#dock #tools #bMode{height:44px;padding:0 14px 0 16px;font-size:14px}
+#bMode svg{width:14px!important;height:14px!important;transition:transform .2s}
+#bMode[aria-expanded="true"]{background:#fff;color:#2a0d12}
+#bMode[aria-expanded="true"] svg{transform:rotate(180deg)}
+#modeMenu{position:fixed;z-index:70;min-width:168px;padding:6px;border-radius:16px;background:rgba(20,10,26,.98);border:1px solid rgba(255,255,255,.22);box-shadow:0 16px 40px rgba(0,0,0,.7);display:none}
+#modeMenu.open{display:block}
+#modeMenu button{display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;padding:11px 14px;border:0;border-radius:10px;background:none;color:#fff;font:inherit;font-weight:600;text-align:left;cursor:pointer}
+#modeMenu button:hover{background:rgba(255,255,255,.14)}
+#modeMenu button[hidden]{display:none}
+#modeMenu button.on::after{content:"";width:7px;height:12px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg) translateY(-2px)}
