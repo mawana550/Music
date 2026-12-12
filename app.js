@@ -105,7 +105,8 @@ window.onYouTubeIframeAPIReady=()=>{
       else if(pre&&!fading&&P[pre.inn]===e.target){idx=pre.i;pre=null;warmNext()}
     }}})});
 };
-const vol=(i,v)=>{try{P[i].setVolume(Math.round(v))}catch(e){}};
+const _vs=[[-1,0],[-1,0]];
+const vol=(i,v)=>{const r=Math.round(v),n=Date.now(),s=_vs[i];if(s&&s[0]===r&&n-s[1]<400)return;if(s){s[0]=r;s[1]=n}try{P[i].setVolume(r)}catch(e){}};   /* same value again within 0.4 s: nothing to send */
 const op=(i,v)=>{if(window.vfxOp&&window.vfxOp(i,v))return;$(i?'dB':'dA').style.opacity=v};
 const LITEQ=matchMedia('(pointer:coarse)').matches||innerWidth<=900;const thumb=id=>'https://i.ytimg.com/vi/'+id+(LITEQ?'/mqdefault.jpg':'/hqdefault.jpg');
 
@@ -205,8 +206,10 @@ function yScratch(x){
   x.f=1;x.t0=Date.now()+d.reduce((a,b)=>a+b,0)*1000;
   ySeq(x.out,steps,d.map(()=>2));
 }
+let _sf=0;
 function stepFade(){
   const x=fd;if(!x)return;const now=Date.now();
+  if(now-_sf<30)return;_sf=now;                  /* two timers drive this: never run it twice in the same instant */
   if(x.phase==='wait'){
     let ps=-9;try{ps=P[x.inn].getPlayerState()}catch(e){}
     if(ps===1||ps===3||ps===5){x.phase='fade';x.t0=now;fadeEffects(x);
@@ -344,9 +347,10 @@ function hardStart(at){
   if(IOS){primeDeck(0);primeDeck(1);}
   setTimeout(()=>{if(running&&!fading&&!pre)warmNext()},2500);
 }
+const strictLen=()=>{const e=$('strictlen');return !e||e.checked};   /* Settings: the set time always wins over taste / loved songs */
 function limitFor(d,s,i){
   if(!djOn)return d;
-  if(loved[deckVid[i]]&&$('lovefull').checked)return d;
+  if(loved[deckVid[i]]&&$('lovefull').checked&&!strictLen())return d;
   if(xt[i]===Infinity)return d;
   const m=$('mode').value,a=d-s,base=m==='half'?s+a/2:m==='full'?d:s+(+$('sec').value||60);
   return Math.min(d,base+(xt[i]||0));
@@ -1075,7 +1079,7 @@ $('home').addEventListener('pointerdown',e=>{if(e.target===$('home'))$('home').c
 addEventListener('keydown',e=>{if(e.key==='Escape'&&$('home').classList.contains('open'))$('home').classList.remove('open')});
 $('bHome').onclick=showHome;
 
-const SET=['mode','sec','fade','sugg','lovefull','smart','vidskip','fxv','pfade','shuf','endless','ds','lights'];
+const SET=['mode','sec','fade','sugg','lovefull','strictlen','smart','vidskip','fxv','pfade','shuf','endless','ds','lights'];
 function saveSet(){const o={};SET.forEach(k=>{const e=$(k);o[k]=e.type==='checkbox'?e.checked:e.value});LS.set('adjSet',o);document.body.dataset.lights=$('lights').value}
 $('shSet').addEventListener('change',()=>{saveSet();layoutDecks()});
 (function(){const o=LS.get('adjSet',{});SET.forEach(k=>{if(o[k]==null)return;const e=$(k);if(e.type==='checkbox')e.checked=o[k];else{e.value=o[k]}});document.body.dataset.lights=$('lights').value||'2'})();
