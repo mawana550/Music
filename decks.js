@@ -34,7 +34,7 @@ async function runCheck(){
 }
 
 /* ---------------------------------------------------------------- engine choice */
-const ENGINE=store.get('adjEngine')==='yt'?'yt':'stream';
+const ENGINE=store.get('adjEngine')==='stream'?'stream':'yt';       /* the YouTube player is the default: the audio decks need a server YouTube does not block (see stream.js) */
 const engineSetting=()=>{try{
   const host=document.getElementById('shSet');if(!host)return;
   const d=document.createElement('div');d.style.cssText='margin-top:12px;font-size:13px';
