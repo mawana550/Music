@@ -426,6 +426,8 @@ ORB.innerHTML = `<span class="dsc-lights" aria-hidden="true"></span><img class="
   <span class="o-live" hidden><i></i>LIVE <b></b></span>`;
 document.body.append(BACK, PANEL);
 $('flow').appendChild(ORB);
+/* phone: the Discover icon sits in the top-left column, under the Settings gear (the laptop / TV spot beside the album carousel does not exist there) */
+try{const TL=document.getElementById('vTopL');if(TL&&matchMedia('(max-width:900px),(pointer:coarse)').matches)TL.appendChild(ORB)}catch(e){}
 
 let IO = null;
 function makeIO() {
