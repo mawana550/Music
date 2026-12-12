@@ -226,8 +226,11 @@ function hybrid(i) {
 
   p.loadVideoById = function (a) {
     const id = typeof a === 'string' ? a : a && a.videoId, at = (a && a.startSeconds) || 0, m = id && matches.get(id);
-    if (!m || !m.url || bad.has(id)) {                          /* not in the catalog (or not known yet): YouTube */
+    const wantVid = typeof vidOn !== 'undefined' && vidOn;      /* video mode: the catalog has no picture, so YouTube plays (videomode.js finds the official video) */
+    if (!m || !m.url || bad.has(id) || wantVid) {               /* not in the catalog (or not known yet, or video mode): YouTube */
       if (cat) clear();
+      const al = wantVid && id && window.vidAlias && window.vidAlias[id];
+      if (al) a = Object.assign({}, a && typeof a === 'object' ? a : {}, { videoId: al });
       return o.loadVideoById(a);
     }
     vid = id; cat = true; p.__cat = true; played = false; pend = at;
@@ -289,6 +292,7 @@ function watch(t) {
 }
 function swapIn(t) {
   ensureHybrid();
+  if (typeof vidOn !== 'undefined' && vidOn) return;           /* video mode: stay on the YouTube video */
   const c = queue[idx];
   if (!c || c.id !== t.id || !running || paused || fading || fd || (pre && pre.want)) return;
   const p = P[active]; if (!p || p.__cat) return;
