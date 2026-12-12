@@ -19,6 +19,7 @@
 <link rel="stylesheet" href="catalog.css">
 <link rel="stylesheet" href="radiomode.css">
 <link rel="stylesheet" href="discover.css">
+<link rel="stylesheet" href="modes.css">
 <title>Auto DJ</title>
 </head>
 <body data-lights="2">
@@ -66,6 +67,7 @@
         <button class="ib" id="bPads" title="Sound effects"></button>
         <button class="ib" id="bSet" title="Settings"></button>
         <button class="ib" id="bHome" title="Start menu"></button>
+        <button class="ib" id="bMode" title="Mode: Manual, DJ off, DJ on or Offline" aria-haspopup="listbox" aria-expanded="false"><span id="bModeL">DJ on</span><svg viewBox="0 0 24 24" class="st"><path d="M6 9l6 6 6-6"/></svg></button>
         <button class="ib" id="bOff" title="Offline mode: play your own songs from this device">Offline</button>
         <button class="ib on" id="bDJ">DJ on</button>
         <button class="ib" id="bMan" title="Manual DJ Mode">Manual</button>
@@ -97,6 +99,7 @@
 
 <div class="glass sheet" id="shPads"><button class="x"></button>
   <h3>Sound effects</h3>
+  <div class="row"><button id="myListFx">My List</button></div>
   <div class="pads" id="pads" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:15px 0;"></div>
   <div class="row"><button id="padEd">Edit sounds</button><button id="padAdd">Add your sound</button><button id="padReset">Reset</button></div>
   <input type="file" id="padFile" accept="audio/*" hidden>
@@ -109,6 +112,7 @@
 </div>
 
 <div class="glass sheet" id="shSet"><button class="x"></button>
+  <div class="row"><button id="myListSet">My List</button></div>
   <div class="row"><button id="djs" class="pri">DJ on</button><small style="margin:0">Turn off for a plain music player with a simple crossfade.</small></div>
   <div class="row"><button id="offs">Offline mode: play your own songs</button><button id="mans">Manual DJ</button></div>
   
@@ -167,6 +171,7 @@
 <script src="transitions.js"></script>
 <script src="pip.js"></script>
 <script src="discover.js"></script>
+<script src="modes.js"></script>
 <script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));</script>
 <script src="https://accounts.google.com/gsi/client" async></script>
 </body>
