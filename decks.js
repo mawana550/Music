@@ -115,10 +115,11 @@ function wire(pl){
   if(pl._gain||!waWanted())return;
   const c=ctxReady();if(!c||c.state!=='running')return;    /* a suspended context would make the deck silent: stay on plain audio until it runs */
   try{
-    const s=c.createMediaElementSource(pl.el),g=c.createGain();
+    const s=c.createMediaElementSource(pl.el),g=c.createGain(),lo=c.createBiquadFilter();
     g.gain.value=Math.max(0,Math.min(1,pl._vol/100));
-    s.connect(g);g.connect(eqF[0]);                         /* straight into the EQ so the "effects volume" slider does not scale the music */
-    pl.el.volume=1;pl._src=s;pl._gain=g;pl._ctx=c;
+    lo.type='lowshelf';lo.frequency.value=180;lo.gain.value=0;   /* bass swap during a mix (mixer.js moves this gain; 0 dB = no change) */
+    s.connect(g);g.connect(lo);lo.connect(eqF[0]);          /* straight into the EQ so the "effects volume" slider does not scale the music */
+    pl.el.volume=1;pl._src=s;pl._gain=g;pl._lo=lo;pl._ctx=c;
   }catch(e){pl._gain=null}
 }
 function keepAlive(){                                       /* iOS suspends the context on calls / lock: wake it when audio plays */
@@ -233,7 +234,7 @@ class StreamPlayer{
   __ramp(dir,dur,delay){
     if(!this._gain||!this._ctx)return false;
     const c=this._ctx,n=96,curve=new Float32Array(n),t=c.currentTime+Math.max(.005,delay||0),d=Math.max(.1,dur);
-    for(let k=0;k<n;k++){const u=k/(n-1)*Math.PI/2;curve[k]=Math.pow(dir?Math.sin(u):Math.cos(u),1.5)}
+    for(let k=0;k<n;k++){const u=k/(n-1)*Math.PI/2;curve[k]=Math.pow(dir?Math.sin(u):Math.cos(u),window.MIX_POW||1.5)}
     try{
       const g=this._gain.gain;g.cancelScheduledValues(c.currentTime);
       g.setValueAtTime(dir?0:1,c.currentTime);g.setValueAtTime(dir?0:1,t);g.setValueCurveAtTime(curve,t,d);g.setValueAtTime(dir?1:0,t+d+.001);
@@ -286,7 +287,8 @@ window.Decks={
   get standby(){try{return P[1-active]}catch(e){return null}},             /* the preloaded next song */
   get crossfadeSeconds(){try{return fadeLen()}catch(e){return 8}},         /* set in Settings -> DJ crossfade / Crossfade */
   preload(id,start){const s=this.standby;if(s&&!fading){s.setVolume(0);s.cueVideoById({videoId:id,startSeconds:start||0})}},
-  engine:'stream'
+  engine:'stream',
+  streamUrl                                                                 /* used by mixer.js to listen to a song in the background */
 };
 
 /* ---------------------------------------------------------------- hand the app a YT-like API and tell it the players are ready */
