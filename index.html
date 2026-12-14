@@ -20,6 +20,7 @@
 <link rel="stylesheet" href="radiomode.css">
 <link rel="stylesheet" href="discover.css">
 <link rel="stylesheet" href="modes.css">
+<link rel="stylesheet" href="adds.css">
 <title>Auto DJ</title>
 </head>
 <body data-lights="2">
@@ -53,6 +54,7 @@
       </div>
       <div id="tools">
         <button class="ib love" id="bLove" title="Love this song: it will play in full"></button>
+        <button class="ib" id="bBan" title="Not interested: never play this song again"></button>
         <button class="ib" id="bAdd" title="Add to My Playlist" style="font-size:16px;font-weight:400">+</button>
         <button class="ib" id="bPlus" title="Play 30 seconds longer">+30s</button>
         <button class="ib" id="bFull" title="Play this whole song">Full</button>
@@ -157,6 +159,10 @@
   <label>BPM <input type="range" id="bpm" min="70" max="160" value="100"><span id="bpmv">100</span></label>
   <h3>Plain player (DJ off)</h3>
   <label>Crossfade <input id="pfade" type="number" value="4" min="0.3" max="15" step="0.5">s</label>
+  <h3>Blocked songs</h3>
+  <small style="display:block;opacity:.7;margin-bottom:6px">Songs you press X on never come back.</small>
+  <div class="row"><button id="banOpen">Blocked songs (0)</button></div>
+  <ul id="banList" class="banlist" hidden></ul>
   <h3>Both</h3>
   <label><input type="checkbox" id="shuf" checked> Shuffle new mixes</label>
   <label><input type="checkbox" id="endless" checked> Endless radio: other artists, same genre</label>
