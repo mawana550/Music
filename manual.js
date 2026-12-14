@@ -317,6 +317,7 @@ function buildFx(){
     g.appendChild(b);
   });
 }
+addEventListener('adj-pads',()=>{try{if(root.classList.contains('fx-open'))buildFx()}catch(e){}});
 function setFx(on){root.classList.toggle('fx-open',on);$('mFx').setAttribute('aria-pressed',on);$('mFx').classList.toggle('on',on);if(on)buildFx()}
 
 /* ---------------------------------------------------------------- shape: round discs or wide video boxes */
