@@ -34,7 +34,9 @@ function controls(on){
 }
 function go(i,at){
   if(!queue.length)return;
-  idx=(i+queue.length)%queue.length;const t=queue[idx];
+  idx=(i+queue.length)%queue.length;
+  for(let k=0;k<queue.length&&isBanned(queue[idx]);k++)idx=(idx+(i<idx?-1:1)+queue.length)%queue.length;   /* blocked songs are skipped here too */
+  const t=queue[idx];
   A.src=SERVER+'/stream/'+t.id;
   if(at>0)A.addEventListener('loadedmetadata',()=>{try{A.currentTime=at}catch(e){}},{once:true});
   A.play().catch(()=>{});meta(t);

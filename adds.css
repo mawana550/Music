@@ -1,0 +1,8 @@
+/* adds.css: blocked-songs list, delete buttons on sounds, floating-player button */
+.padw{position:relative}.padw>button:first-child{width:100%}
+.padw .padx{position:absolute;top:-7px;right:-7px;width:26px;height:26px;border-radius:50%;padding:0;min-width:0;line-height:1;font-size:17px;background:#c0392b;color:#fff;border:2px solid rgba(0,0,0,.35);cursor:pointer;z-index:2}
+.banlist{list-style:none;margin:8px 0 12px;padding:0;max-height:220px;overflow:auto}
+.banlist li{display:flex;align-items:center;gap:10px;padding:7px 2px;border-bottom:1px solid rgba(255,255,255,.08);font-size:13px}
+.banlist li span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.banlist li.none{opacity:.6;justify-content:center}
+.banlist button{flex:none;padding:4px 10px;font-size:12px}
