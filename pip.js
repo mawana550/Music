@@ -1,25 +1,41 @@
-/* pip.js: Picture in Picture for Auto DJ, so you can keep working in other apps while the music plays.
+/* pip.js: floating VIDEO Picture in Picture for Auto DJ, so the picture stays on screen while you use other apps.
  *
- *   Phone / tablet / any browser with video PiP (iPhone Safari, Android Chrome, desktop Chrome, Edge, Safari):
- *       the current song (artwork, title, artist, progress, paused state) is drawn on a canvas, played as a tiny video, and that video is put in the
- *       floating Picture-in-Picture window. Its play/pause, next and previous buttons control the app (through the Media Session).
- *   Desktop Chrome / Edge 116+:  a real small window with artwork, progress and Previous / Play-Pause / Next buttons (Document Picture-in-Picture).
+ *   What floats:   the song's music video (muted, because the sound keeps coming from the app's own decks), with the title, artist and a progress line on top.
+ *                  Where there is no video (your own offline songs, a song the server cannot give a video for, the server asleep) the artwork floats instead.
+ *   Phone / tablet / TV / any browser with video PiP (iPhone Safari, Android Chrome, desktop Chrome, Edge, Safari, TV browsers that support PiP):
+ *                  the picture is painted on a canvas, played as a tiny video and put in the browser's floating window.
+ *                  Its play/pause, next and previous buttons control the app (Media Session).
+ *   Laptop / PC:   Chrome and Edge 116+ get a small window with the video plus Previous / Play-Pause / Next buttons (Document Picture-in-Picture).
  *
- * The YouTube music video itself cannot be copied into the floating window: browsers do not allow a page to capture another site's player.
+ * Where the video comes from: GET /api/video?videoId=…  on the Auto DJ server (stream.js), a small MP4 (480p or less) that is kept in step with the music.
+ * A page cannot copy another site's YouTube player into a floating window, so the video is fetched by the server instead.
+ * If that song's video is not the same length as the song that is playing (an official video with a long intro, say), the picture would not match
+ * the sound, so the artwork is shown for that song instead of a video that is out of step.
  * Load AFTER app.js. A "PiP" button is added next to Video / Full screen.
  */
 (()=>{
 'use strict';
-const W=640,H=360;
+const W=640,H=360,FPS=24;
 const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const touch=matchMedia('(pointer:coarse)').matches;
 const say2=(m,ms)=>{try{say(m,[],ms||4500)}catch(e){}};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const ID_RE=/^[\w-]{11}$/;
+
+/* ---------------------------------------------------------------- the server that gives the video */
+function base(){
+  try{const c=localStorage.getItem('adjMp3Server');if(c)return c.replace(/\/$/,'')}catch(e){}
+  if(/^(localhost|127\.0\.0\.1)$|onrender\.com$/.test(location.hostname)||location.port==='3000')return location.origin;
+  return'https://music-ylss.onrender.com';
+}
+const videoUrl=id=>base()+'/api/video?videoId='+encodeURIComponent(id);
 
 /* ---------------------------------------------------------------- what is playing now */
+function deckOf(t){try{for(let i=0;i<2;i++)if(deckVid[i]===t.id)return P[i]}catch(e){}try{return P[active]}catch(e){return null}}
 function now(){
   let t=null,c=0,d=0,pz=false;
   try{t=queue[idx]||null}catch(e){}
-  try{c=P[active].getCurrentTime()||0;d=P[active].getDuration()||0}catch(e){}
+  try{const p=t&&deckOf(t);if(p){c=p.getCurrentTime()||0;d=p.getDuration()||0}}catch(e){}
   try{pz=!!paused}catch(e){}
   let title='Auto DJ',artist='';
   if(t){try{const n=names(t);title=n.song||t.title;artist=n.art||t.ch||''}catch(e){title=t.title;artist=t.ch||''}}
@@ -32,10 +48,63 @@ const artUrl=id=>'https://i.ytimg.com/vi/'+id+'/hqdefault.jpg';
 let lastToggle=0;
 try{const orig=window.togglePause;if(typeof orig==='function')window.togglePause=function(){lastToggle=Date.now();return orig.apply(this,arguments)}}catch(e){}
 
+/* ---------------------------------------------------------------- the real video (hidden, muted, drawn onto the canvas) */
+const rv=document.createElement('video');
+rv.crossOrigin='anonymous';rv.muted=true;rv.defaultMuted=true;rv.playsInline=true;rv.preload='auto';
+rv.setAttribute('playsinline','');rv.setAttribute('webkit-playsinline','');rv.setAttribute('muted','');
+rv.style.cssText='position:fixed;right:4px;bottom:0;width:2px;height:2px;opacity:.01;pointer-events:none';   /* inside the screen: some browsers pause a video that is off screen */
+document.body.appendChild(rv);
+let rvSeq=0,rvFor='',rvId='',rvOk=false,rvOff=0,rvTold=false,rvTries={},selfPause=0;
+let wanted=false;                                                      /* the floating window is open (or opening) */
+const isOpen=()=>wanted;
+
+async function loadReal(t){
+  const my=++rvSeq;rvOk=false;rvFor=t?t.id:'';rvOff=0;
+  try{rv.pause();rv.removeAttribute('src');rv.load()}catch(e){}
+  if(!t||!ID_RE.test(t.id||''))return;                               /* your own offline songs have no video */
+  let id=t.id;
+  try{                                                                /* an audio / lyric upload: its official music video, when the app has found one */
+    if(window.officialVideo&&window.officialVideo.find)id=await Promise.race([window.officialVideo.find(t),new Promise(r=>setTimeout(()=>r(t.id),4000))])||t.id;
+  }catch(e){}
+  if(my!==rvSeq||!isOpen()||!ID_RE.test(id))return;
+  if((rvTries[id]||0)>=3)return;
+  rvId=id;
+  const go=extra=>{rv.src=videoUrl(id)+(extra||'');try{rv.load()}catch(e){}};
+  rv.onloadedmetadata=()=>{
+    if(my!==rvSeq)return;
+    /* does the picture run in step with the sound? same video: yes. Another upload: only if it is the same length (or has a short intro on it) */
+    let ad=0;try{const p=deckOf(t);ad=p&&p.getDuration()||0}catch(e){}
+    const vd=rv.duration||0;
+    if(id===t.id||!ad||!vd){rvOff=0}
+    else{const diff=vd-ad;if(Math.abs(diff)<=3)rvOff=0;else if(diff>3&&diff<=40)rvOff=diff;else{rvOk=false;rvSeq++;try{rv.pause();rv.removeAttribute('src');rv.load()}catch(e){}return}}
+    try{rv.currentTime=Math.max(0,posOf(t)+rvOff)}catch(e){}
+  };
+  rv.oncanplay=()=>{if(my!==rvSeq)return;rvOk=true;rvTries[id]=0;try{if(typeof paused!=='undefined'&&paused)return;const p=rv.play();if(p&&p.catch)p.catch(()=>{})}catch(e){}};   /* a seek fires canplay again: never restart the picture while the music is paused */
+  rv.onerror=()=>{
+    if(my!==rvSeq)return;
+    rvOk=false;rvTries[id]=(rvTries[id]||0)+1;
+    if(rvTries[id]<3)setTimeout(()=>{if(my===rvSeq&&isOpen())go('&r='+Date.now())},1500*rvTries[id]);
+    else if(!rvTold){rvTold=true;say2('No video from the server for this song, so the artwork floats instead.',5000)}
+  };
+  go();
+}
+const posOf=t=>{try{const p=deckOf(t);return p?(p.getCurrentTime()||0):0}catch(e){return 0}};
+
+function syncVideo(s){                                                /* keep the picture on the same second as the sound */
+  if(!rvOk||!s.t||rvFor!==s.t.id)return;
+  try{
+    if(s.paused){if(!rv.paused){selfPause=Date.now();rv.pause()}}
+    else if(rv.paused){const p=rv.play();if(p&&p.catch)p.catch(()=>{})}
+    const want=posOf(s.t)+rvOff,d=want-rv.currentTime;
+    if(Math.abs(d)>.8){rv.currentTime=Math.max(0,want);rv.playbackRate=1}
+    else rv.playbackRate=Math.abs(d)>.12?clamp(1+d*.6,.9,1.1):1;
+  }catch(e){}
+}
+
 /* ---------------------------------------------------------------- canvas -> video Picture in Picture */
 const cv=document.createElement('canvas');cv.width=W;cv.height=H;
 const g=cv.getContext('2d');
-let art=null,artId='',artOk=false,vid=null,timer=0,tick=0;
+let art=null,artId='',artOk=false,vid=null,timer=0,tick=0,lastSync=0;
 
 function loadArt(id){
   if(!id||id===artId)return;artId=id;artOk=false;
@@ -44,11 +113,11 @@ function loadArt(id){
   im.onerror=()=>{if(artId===id)artOk=false};
   im.src=artUrl(id);
 }
-function cover(im,x,y,w,h){                                   /* draw the picture cropped to fill the box (YouTube thumbnails have black bars) */
-  let sx=0,sy=0,sw=im.naturalWidth,sh=im.naturalHeight;
-  if(Math.abs(sw/sh-4/3)<.05){sy=sh*.125;sh=sh*.75;sw=sw}        /* 4:3 thumbnail with letterbox bars */
-  const k=Math.max(w/sw,h/sh),vw=w/k,vh=h/k;sx+=(sw-vw)/2;sy+=(sh-vh)/2;
-  g.drawImage(im,sx,sy,vw,vh,x,y,w,h);
+function cover(im,x,y,w,h,vw0,vh0){                                   /* draw the picture cropped to fill the box */
+  let sx=0,sy=0,sw=vw0||im.naturalWidth,sh=vh0||im.naturalHeight;
+  if(!vw0&&Math.abs(sw/sh-4/3)<.05){sy=sh*.125;sh=sh*.75}             /* 4:3 thumbnail with letterbox bars */
+  const k=Math.max(w/sw,h/sh),cw=w/k,ch=h/k;sx+=(sw-cw)/2;sy+=(sh-ch)/2;
+  g.drawImage(im,sx,sy,cw,ch,x,y,w,h);
 }
 function rr(x,y,w,h,r){g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath()}
 function wrap(text,maxW,maxLines){
@@ -58,9 +127,21 @@ function wrap(text,maxW,maxLines){
   if(lines.length>maxLines){lines.length=maxLines;let l=lines[maxLines-1];while(l.length>1&&g.measureText(l+'…').width>maxW)l=l.slice(0,-1);lines[maxLines-1]=l+'…'}
   return lines;
 }
-function draw(){
-  const s=now();
-  if(s.t)loadArt(s.t.id);
+const FONT='-apple-system,Segoe UI,Roboto,sans-serif';
+function drawVideo(s){                                                /* the music video, with a title strip and a progress line over it */
+  g.fillStyle='#000';g.fillRect(0,0,W,H);
+  cover(rv,0,0,W,H,rv.videoWidth,rv.videoHeight);
+  const gr=g.createLinearGradient(0,H-130,0,H);gr.addColorStop(0,'rgba(0,0,0,0)');gr.addColorStop(1,'rgba(0,0,0,.82)');
+  g.fillStyle=gr;g.fillRect(0,H-130,W,130);
+  g.textBaseline='top';g.fillStyle='#fff';g.font='700 26px '+FONT;
+  const l=wrap(s.title,W-60,1);g.fillText(l[0]||'',22,H-78);
+  g.fillStyle='rgba(255,255,255,.78)';g.font='500 18px '+FONT;
+  const a=wrap(s.artist,W-60,1);if(a[0])g.fillText(a[0],22,H-46);
+  const fr=s.d>0?Math.min(1,s.c/s.d):0;
+  g.fillStyle='rgba(255,255,255,.28)';g.fillRect(0,H-6,W,6);g.fillStyle='#f0a050';g.fillRect(0,H-6,Math.max(4,W*fr),6);
+  if(s.paused){g.fillStyle='rgba(0,0,0,.45)';g.fillRect(0,0,W,H-130);g.fillStyle='#fff';g.font='700 40px '+FONT;g.fillText('❚❚',W/2-20,H/2-60)}
+}
+function drawArt(s){                                                  /* no video: artwork, title, artist, progress */
   const grd=g.createLinearGradient(0,0,W,H);grd.addColorStop(0,'#2a1408');grd.addColorStop(1,'#0b0612');
   g.fillStyle=grd;g.fillRect(0,0,W,H);
   if(artOk){cover(art,0,0,W,H);g.fillStyle='rgba(8,4,14,.66)';g.fillRect(0,0,W,H)}
@@ -69,17 +150,25 @@ function draw(){
   if(artOk)cover(art,ax,ay,a,a);else{g.fillStyle='#3a2414';g.fillRect(ax,ay,a,a)}
   g.restore();
   const tx=ax+a+28,tw=W-tx-26;
-  g.fillStyle='#fff';g.font='700 30px -apple-system,Segoe UI,Roboto,sans-serif';g.textBaseline='top';
+  g.fillStyle='#fff';g.font='700 30px '+FONT;g.textBaseline='top';
   const lines=wrap(s.title,tw,3);lines.forEach((l,i)=>g.fillText(l,tx,ay+6+i*38));
-  g.fillStyle='rgba(255,255,255,.7)';g.font='500 22px -apple-system,Segoe UI,Roboto,sans-serif';
+  g.fillStyle='rgba(255,255,255,.7)';g.font='500 22px '+FONT;
   const al=wrap(s.artist,tw,1);if(al[0])g.fillText(al[0],tx,ay+6+lines.length*38+10);
-  if(s.paused){g.fillStyle='#f0a050';g.font='700 22px -apple-system,Segoe UI,Roboto,sans-serif';g.fillText('❚❚  Paused',tx,ay+a-26)}
-  /* progress */
+  if(s.paused){g.fillStyle='#f0a050';g.font='700 22px '+FONT;g.fillText('❚❚  Paused',tx,ay+a-26)}
   const by=H-58,bx=28,bw=W-56,fr=s.d>0?Math.min(1,s.c/s.d):0;
   g.fillStyle='rgba(255,255,255,.22)';rr(bx,by,bw,8,4);g.fill();
   g.fillStyle='#f0a050';rr(bx,by,Math.max(8,bw*fr),8,4);g.fill();
-  g.fillStyle='rgba(255,255,255,.75)';g.font='500 18px -apple-system,Segoe UI,Roboto,sans-serif';
+  g.fillStyle='rgba(255,255,255,.75)';g.font='500 18px '+FONT;
   g.fillText(fmt(s.c),bx,by+16);const e=fmt(s.d);g.fillText(e,bx+bw-g.measureText(e).width,by+16);
+}
+function draw(){
+  const s=now();
+  if(s.t){
+    loadArt(s.t.id);
+    if(isOpen()&&rvFor!==s.t.id)loadReal(s.t);                        /* a new song: fetch its video */
+    const t=Date.now();if(t-lastSync>400){lastSync=t;syncVideo(s)}
+  }
+  if(rvOk&&rv.readyState>=2&&rv.videoWidth)drawVideo(s);else drawArt(s);
   /* a 2 px dot that flips every frame: guarantees the video keeps getting new frames, so the floating window never freezes */
   g.fillStyle=(tick++&1)?'#fff':'#000';g.fillRect(W-3,H-3,3,3);
 }
@@ -92,29 +181,47 @@ function ensureVideo(){
   vid.style.cssText='position:fixed;right:0;bottom:0;width:2px;height:2px;opacity:.01;pointer-events:none';
   document.body.appendChild(vid);
   draw();
-  vid.srcObject=cv.captureStream(10);
+  vid.srcObject=cv.captureStream(FPS);
   /* the floating window's play/pause button pauses this little video: turn that into pause/play of the music */
   vid.addEventListener('pause',()=>{
     if(!inVideoPip())return;
     if(Date.now()-lastToggle>400){try{togglePause()}catch(e){}}
-    setTimeout(()=>{try{vid.play()}catch(e){}},30);                 /* keep the window alive */
+    setTimeout(()=>{try{vid.play()}catch(e){}},30);                  /* keep the window alive */
   });
-  vid.addEventListener('leavepictureinpicture',stopLoop);
-  vid.addEventListener('webkitpresentationmodechanged',()=>{if(vid.webkitPresentationMode!=='picture-in-picture')stopLoop()});
+  vid.addEventListener('leavepictureinpicture',()=>{if(!docWin)stopLoop()});
+  vid.addEventListener('webkitpresentationmodechanged',()=>{if(vid.webkitPresentationMode!=='picture-in-picture'&&!docWin)stopLoop()});
   return vid;
 }
 const inVideoPip=()=>!!vid&&(document.pictureInPictureElement===vid||vid.webkitPresentationMode==='picture-in-picture');
-function startLoop(){clearInterval(timer);timer=setInterval(draw,250)}
-function stopLoop(){clearInterval(timer);timer=0}
+function startLoop(){wanted=true;clearInterval(timer);timer=setInterval(draw,Math.round(1000/FPS))}
+function stopLoop(){
+  wanted=false;clearInterval(timer);timer=0;rvSeq++;rvOk=false;rvFor='';
+  try{rv.pause();rv.removeAttribute('src');rv.load()}catch(e){}        /* stop fetching video the moment the window is closed */
+}
+
+/* the buttons of the floating window (Media Session): previous, play / pause, next */
+function mediaKeys(){
+  if(!('mediaSession' in navigator))return;
+  const set=(a,f)=>{try{navigator.mediaSession.setActionHandler(a,f)}catch(e){}};
+  set('play',()=>{try{if(paused)togglePause()}catch(e){}});
+  set('pause',()=>{try{if(!paused)togglePause()}catch(e){}});
+  set('nexttrack',()=>{try{nextSong()}catch(e){}});
+  set('previoustrack',()=>{try{prevSong()}catch(e){}});
+}
 
 async function openVideoPip(){
   const v=ensureVideo();
   if(typeof cv.captureStream!=='function')throw new Error('This browser cannot make the floating player.');
+  mediaKeys();
   draw();
   await v.play();
   startLoop();
-  if(document.pictureInPictureEnabled&&v.requestPictureInPicture){await v.requestPictureInPicture();return}
-  if(v.webkitSupportsPresentationMode&&v.webkitSupportsPresentationMode('picture-in-picture')){v.webkitSetPresentationMode('picture-in-picture');return}
+  const p=now();if(p.t)loadReal(p.t);
+  try{
+    if(document.pictureInPictureEnabled&&v.requestPictureInPicture){await v.requestPictureInPicture();return}
+    if(v.webkitSupportsPresentationMode&&v.webkitSupportsPresentationMode('picture-in-picture')){v.webkitSetPresentationMode('picture-in-picture');return}
+  }catch(e){stopLoop();throw e}
+  stopLoop();
   throw new Error('This browser has no Picture in Picture.');
 }
 async function closeVideoPip(){
@@ -123,42 +230,39 @@ async function closeVideoPip(){
   stopLoop();
 }
 
-/* ---------------------------------------------------------------- desktop: small window with real buttons */
+/* ---------------------------------------------------------------- laptop / PC: small window with the video and real buttons */
 let docWin=null,docTimer=0;
 async function openDocPip(){
-  const w=await documentPictureInPicture.requestWindow({width:380,height:190});
+  const w=await documentPictureInPicture.requestWindow({width:480,height:270});
   docWin=w;const d=w.document;
+  mediaKeys();
   d.head.innerHTML='<meta name="viewport" content="width=device-width,initial-scale=1"><style>'+
-   '*{box-sizing:border-box}body{margin:0;background:#120a18;color:#fff;font:14px -apple-system,Segoe UI,Roboto,sans-serif;display:flex;gap:12px;padding:12px;height:100vh;align-items:center;overflow:hidden}'+
-   'img{width:112px;height:112px;border-radius:12px;object-fit:cover;background:#3a2414;flex:none}.m{flex:1;min-width:0}'+
-   '.t{font-weight:700;font-size:15px;line-height:1.25;max-height:57px;overflow:hidden}.a{opacity:.7;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'+
-   '.bar{height:5px;border-radius:3px;background:rgba(255,255,255,.2);margin:10px 0 4px}.bar i{display:block;height:100%;border-radius:3px;background:#f0a050;width:0}'+
-   '.tm{display:flex;justify-content:space-between;font-size:11px;opacity:.7}.c{display:flex;gap:10px;justify-content:center;margin-top:8px}'+
-   'button{width:40px;height:40px;border-radius:50%;border:0;background:rgba(255,255,255,.12);color:#fff;font-size:16px;cursor:pointer}button.p{background:#f0a050;color:#201008}</style>';
-  d.body.innerHTML='<img id="i"><div class="m"><div class="t" id="t"></div><div class="a" id="a"></div><div class="bar"><i id="f"></i></div>'+
-   '<div class="tm"><span id="c">0:00</span><span id="e">0:00</span></div><div class="c"><button id="pv" title="Previous">⏮</button><button class="p" id="pp" title="Play / pause">⏯</button><button id="nx" title="Next">⏭</button></div></div>';
-  const $=i=>d.getElementById(i);
-  $('pv').onclick=()=>{try{prevSong()}catch(e){}};
-  $('pp').onclick=()=>{try{togglePause()}catch(e){}};
-  $('nx').onclick=()=>{try{nextSong()}catch(e){}};
-  let last='';
-  const upd=()=>{const s=now();
-    if(s.t&&s.t.id!==last){last=s.t.id;$('i').src=artUrl(s.t.id)}
-    $('t').textContent=s.title;$('a').textContent=s.artist;$('c').textContent=fmt(s.c);$('e').textContent=fmt(s.d);
-    $('f').style.width=(s.d>0?Math.min(100,s.c/s.d*100):0)+'%';$('pp').textContent=s.paused?'▶':'⏸'};
+   '*{box-sizing:border-box}html,body{margin:0;height:100%;background:#000;overflow:hidden;font:14px '+FONT+'}'+
+   'video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}'+
+   '.c{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;align-items:center;justify-content:center;gap:16px;opacity:0;transition:opacity .2s;background:linear-gradient(rgba(0,0,0,.35),rgba(0,0,0,.35))}'+
+   'body:hover .c,.c:focus-within{opacity:1}'+
+   'button{width:48px;height:48px;border-radius:50%;border:0;background:rgba(255,255,255,.18);color:#fff;font-size:20px;cursor:pointer;backdrop-filter:blur(6px)}button.p{width:58px;height:58px;background:#f0a050;color:#201008;font-size:24px}button:hover{filter:brightness(1.15)}</style>';
+  d.body.innerHTML='<video id="v" muted autoplay playsinline></video><div class="c"><button id="pv" title="Previous">⏮</button><button class="p" id="pp" title="Play / pause">⏸</button><button id="nx" title="Next">⏭</button></div>';
+  const v=d.getElementById('v');v.muted=true;v.srcObject=cv.captureStream(FPS);v.play().catch(()=>{});
+  d.getElementById('pv').onclick=()=>{try{prevSong()}catch(e){}};
+  d.getElementById('pp').onclick=()=>{try{togglePause()}catch(e){}};
+  d.getElementById('nx').onclick=()=>{try{nextSong()}catch(e){}};
+  const upd=()=>{const pp=d.getElementById('pp');if(pp)pp.textContent=paused?'▶':'⏸'};
   upd();docTimer=setInterval(upd,400);
-  w.addEventListener('pagehide',()=>{clearInterval(docTimer);docWin=null});
+  draw();startLoop();
+  const p=now();if(p.t)loadReal(p.t);
+  w.addEventListener('pagehide',()=>{clearInterval(docTimer);docWin=null;if(!inVideoPip())stopLoop()});
 }
 
 /* ---------------------------------------------------------------- the button */
 async function toggle(){
   try{
     if(!(typeof running!=='undefined'&&running)&&!(typeof queue!=='undefined'&&queue.length))return say2('Start some music first, then open the floating player.');
-    if(docWin){docWin.close();docWin=null;return}
+    if(docWin){docWin.close();docWin=null;stopLoop();return}
     if(inVideoPip())return closeVideoPip();
     if(!touch&&'documentPictureInPicture' in window){try{return await openDocPip()}catch(e){/* fall through to the video window */}}
     await openVideoPip();
-    if(IOS)say2('Now swipe up to go Home: the player keeps floating.',5000);
+    if(IOS)say2('Now swipe up to go Home: the video keeps floating.',5000);
   }catch(e){
     say2((e&&e.message&&!/^NotAllowed|^Invalid/.test(e.name||''))?e.message:'The floating player could not open. Tap the PiP button again.',6000);
   }
@@ -167,10 +271,10 @@ function addButton(){
   const bar=document.querySelector('.boxctl');if(!bar||document.getElementById('bPip'))return;
   const b=document.createElement('button');b.id='bPip';
   b.className=(document.getElementById('bVid')||{}).className||'';
-  b.title='Picture in Picture: a small floating player while you use other apps';
+  b.title='Picture in Picture: the video floats while you use other apps';
   b.innerHTML='<span>PiP</span>';
   b.onclick=toggle;bar.insertBefore(b,bar.firstChild);
 }
 addButton();
-window.AutoDjPip={toggle,open:openVideoPip,close:closeVideoPip};
+window.AutoDjPip={toggle,open:openVideoPip,close:closeVideoPip,state:()=>({open:wanted,videoOk:rvOk,videoFor:rvFor,videoId:rvId,offset:rvOff,t:rv.currentTime,paused:rv.paused,ready:rv.readyState})};
 })();
