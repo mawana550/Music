@@ -18,10 +18,19 @@ const looksAudio = t => !!t && (/ - Topic$/i.test(t.ch || '') || AUDIOISH.test(t
 const toks = s => String(s || '').toLowerCase().replace(/[\(\[].*?[\)\]]/g, ' ').replace(/[^a-z0-9]+/g, ' ').split(' ').filter(w => w.length > 1 && !/^(official|video|audio|lyrics?|music|hd|new|the|and|ft|feat|by)$/.test(w));
 
 const pend = new Map();
+let failUntil = 0;                                              /* after a failed search (quota, no key, offline) wait a minute before trying again */
+const vidMode = () => typeof vidOn !== 'undefined' && vidOn;
+/* the queued song that still needs its official video looked up (or null): used by catalog.js to hold a load for a moment */
+function need(id) {
+  if (Date.now() < failUntil || !id || (id in cache) || (window.vidAlias && window.vidAlias[id])) return null;
+  const t = (typeof queue !== 'undefined' ? queue : []).find(x => x && x.id === id);
+  return t && looksAudio(t) ? t : null;
+}
 function official(t) {                                            /* -> Promise<video id to watch> (the song's own id when it already is a video or none is found) */
   if (!t || !t.id) return Promise.resolve('');
   if (!looksAudio(t)) return Promise.resolve(t.id);
   if (t.id in cache) return Promise.resolve(cache[t.id] || t.id);
+  if (Date.now() < failUntil) return Promise.resolve(t.id);
   if (pend.has(t.id)) return pend.get(t.id);
   const p = (async () => {
     let n = { song: t.title, art: t.ch || '' };
@@ -39,10 +48,27 @@ function official(t) {                                            /* -> Promise<
     cache[t.id] = best || ''; save();
     if (best) window.vidAlias[t.id] = best;
     return best || t.id;
-  })().catch(() => t.id).then(v => { pend.delete(t.id); return v; });
+  })().catch(() => { failUntil = Date.now() + 60000; return t.id; }).then(v => { pend.delete(t.id); return v; });
   pend.set(t.id, p);
   return p;
 }
+
+/* BACKGROUND PREFETCH: in video mode, look up the official videos of the current song and the next few BEFORE they are needed,
+   so when a song starts it already goes straight to its video (no audio first, then a switch). Results are cached on the phone. */
+const AHEAD = 4;
+let pfBusy = false;
+async function prefetch() {
+  if (pfBusy || !vidMode()) return;
+  pfBusy = true;
+  try {
+    for (let k = 0; k <= AHEAD; k++) {
+      if (!vidMode() || !queue.length || Date.now() < failUntil) break;
+      const t = queue[(idx + k) % queue.length];
+      if (t && t.id && looksAudio(t) && !(t.id in cache)) await official(t);
+    }
+  } finally { pfBusy = false; }
+}
+setInterval(prefetch, 4000);                                    /* also catches songs added or reordered in the queue */
 
 /* put the current song's deck on the right source for the current mode */
 let busyT = 0;
@@ -73,7 +99,7 @@ async function reconcile() {
 /* the Video / Audio button (and full screen, which switches video on) */
 {
   const o = window.setVideo;
-  if (typeof o === 'function') window.setVideo = function (on) { const r = o.apply(this, arguments); setTimeout(reconcile, 60); return r; };
+  if (typeof o === 'function') window.setVideo = function (on) { const r = o.apply(this, arguments); setTimeout(reconcile, 60); if (on) setTimeout(prefetch, 100); return r; };
 }
 /* a new song: in video mode find its official video before it starts, and look ahead one song */
 {
@@ -84,11 +110,11 @@ async function reconcile() {
       if (typeof vidOn !== 'undefined' && vidOn) {
         const t = queue[idx], nx = queue[(idx + 1) % Math.max(1, queue.length)];
         official(t).then(() => reconcile());
-        if (nx && nx !== t) setTimeout(() => official(nx), 4000);
+        prefetch();                                                /* the next few songs, in the background, right now */
       }
     } catch (e) {}
     return r;
   };
 }
-window.officialVideo = { find: official, cache, reconcile };
+window.officialVideo = { find: official, need, cache, reconcile, prefetch };
 })();
