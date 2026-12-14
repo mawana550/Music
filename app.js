@@ -13,15 +13,50 @@ sliders:ic('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.
 full:ic('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',1),film:ic('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor"/>',1),
 aud:ic('<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/>',1),
 vid:ic('<rect x="3" y="5" width="18" height="14" rx="3.5"/><path d="M10.5 9.5v5l4.5-2.5z" fill="currentColor" stroke="none"/>',1),
-gear:ic('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',1),albums:ic('<rect x="9" y="6" width="7" height="12" rx="1.5"/><path d="M5 8v8M19 8v8"/>',1),home:ic('<path d="M4 11l8-7 8 7M6 10v10h12V10"/>',1)};
+gear:ic('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',1),albums:ic('<rect x="9" y="6" width="7" height="12" rx="1.5"/><path d="M5 8v8M19 8v8"/>',1),home:ic('<path d="M4 11l8-7 8 7M6 10v10h12V10"/>',1),ban:ic('<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>',1)};
 $('prev').innerHTML=ICON.prev;$('pp').innerHTML=ICON.play;$('skip').innerHTML=ICON.next;$('radio').innerHTML=ICON.radio;$('mark').innerHTML=ICON.mark;$('jump').innerHTML=ICON.jump;$('liked').innerHTML=ICON.heart+' Liked videos';
-$('bLove').innerHTML=ICON.heart;$('bSearch').innerHTML=ICON.search;$('bPads').innerHTML=ICON.grid;$('bSet').innerHTML=ICON.gear;$('bQ').innerHTML=ICON.list;$('bAlb').innerHTML=ICON.albums;$('bHome').innerHTML=ICON.home;
+$('bLove').innerHTML=ICON.heart;$('bBan').innerHTML=ICON.ban;$('bSearch').innerHTML=ICON.search;$('bPads').innerHTML=ICON.grid;$('bSet').innerHTML=ICON.gear;$('bQ').innerHTML=ICON.list;$('bAlb').innerHTML=ICON.albums;$('bHome').innerHTML=ICON.home;
 $('fprev').innerHTML=ICON.prev;$('fpp').innerHTML=ICON.play;$('fnext').innerHTML=ICON.next;$('fexit').innerHTML=ICON.x;
 document.querySelectorAll('.x').forEach(b=>{b.innerHTML=ICON.x;b.onclick=e=>{e.stopPropagation();const s=b.closest('.sheet,#side');if(s)s.classList.remove('open')}});
 
 const st=[0,0],deckVid=['',''];let learned=LS.get('adjLearn',{}),loved=LS.get('adjLoved',{}),myList=LS.get('adjMyList',[]);
 let P=[],ready=0,active=0,idx=0,fading=false,running=false,paused=false,token=null,queue=[],pre=null,fd=null,xt=[0,0],sugg=[0,0],pending=null,resumeAt=null;
 try{$('gid').value=localStorage.getItem('gid')||''}catch(e){}
+
+/* ---- songs you pressed X on: they never come back (queue, radio, playlists, My List) ---- */
+let bannedList=LS.get('adjBanned',[]);const banIds=new Set(),banKeys=new Set();
+const banKey=t=>{try{const n=names(t),k=((n.art||'')+'|'+(n.song||'')).toLowerCase().replace(/[^a-z0-9|]+/g,'');return k.length>5?k:''}catch(e){return''}};   /* same song, other upload (audio / video / lyrics) */
+function banRebuild(){banIds.clear();banKeys.clear();bannedList.forEach(b=>{banIds.add(b.id);if(b.k)banKeys.add(b.k)})}
+const isBanned=t=>{if(!t||!t.id)return false;if(banIds.has(t.id))return true;if(!banKeys.size)return false;const k=banKey(t);return !!k&&banKeys.has(k)};
+function banSong(t){
+  if(!t||!t.id)return;
+  if(!banIds.has(t.id)){bannedList.unshift({id:t.id,title:t.title,ch:t.ch||'',k:banKey(t)});if(bannedList.length>2000)bannedList.length=2000;LS.set('adjBanned',bannedList);banRebuild()}
+  const L=myList.filter(x=>!isBanned(x));if(L.length!==myList.length){myList=L;LS.set('adjMyList',myList)}
+  if(loved[t.id]){delete loved[t.id];LS.set('adjLoved',loved)}
+  banDraw();
+}
+function unbanSong(t){
+  if(!t)return;const id=t.id||t,k=t.id?banKey(t):((bannedList.find(b=>b.id===id)||{}).k||'');
+  bannedList=bannedList.filter(b=>b.id!==id&&(!k||b.k!==k));LS.set('adjBanned',bannedList);banRebuild();banDraw();
+}
+function purgeBanned(){                                              /* take blocked songs out of the queue; the song playing is never cut off */
+  if(fading||!queue.length||!(banIds.size||banKeys.size))return false;
+  let ch=false,ni=idx,np=pre?pre.i:-1,dropPre=false;const out=[];
+  queue.forEach((t,i)=>{
+    if(i!==idx&&isBanned(t)){ch=true;if(i<idx)ni--;if(pre){if(i===pre.i)dropPre=true;else if(i<pre.i)np--}}
+    else out.push(t);
+  });
+  if(!ch)return false;
+  queue.splice(0,queue.length,...out);idx=ni;
+  if(pre){if(dropPre)pre=null;else pre.i=np}
+  return true;
+}
+function banDraw(){
+  const n=bannedList.length,o=$('banOpen'),l=$('banList');if(!o||!l)return;
+  o.textContent='Blocked songs ('+n+')';
+  l.innerHTML=n?bannedList.map(b=>`<li><span>${esc(b.title)}</span><button data-u="${esc(b.id)}">Unblock</button></li>`).join(''):'<li class="none">Nothing blocked.</li>';
+}
+banRebuild();
 
 const CLIENT_ID='';
 if(CLIENT_ID){$('gid').value=CLIENT_ID;$('setup').style.display='none';$('setup2').style.display='none';$('s2').style.display='';$('signin2').onclick=()=>$('signin').click()}
@@ -127,6 +162,7 @@ function mergePoint(t){
 }
 
 function warmNext(dir=1,at=null){
+  if(purgeBanned())try{render()}catch(e){}
   if(!queue.length)return;
   const inn=1-active;
   const i=at!=null?at:(idx+dir+queue.length)%queue.length;
@@ -167,6 +203,8 @@ const fxPool=()=>pads.filter(p=>p.s==='file'||p.s==='url'||p.s==='scratch');
 function fadeEffects(x){
   const{out,inn,f,m}=x;
   if(m==='blend'){
+    const mine=fxPool().filter(p=>p.s==='file');                      /* sounds you added yourself are played first, on every mix */
+    if(mine.length){const pool=mine.filter(p=>p.id!==lastFx),pick=pool.length?pool:mine,p=pick[Math.random()*pick.length|0];lastFx=p.id;setTimeout(()=>firePad(p,true),f*300);return}
     if(Math.random()<.8){
       const pool=fxPool().filter(p=>p.id!==lastFx),p=pool[Math.random()*pool.length|0];
       if(p){lastFx=p.id;setTimeout(()=>firePad(p,true),f*300)}
@@ -284,11 +322,12 @@ function setNow(t){
 }
 
 function render(){
+  purgeBanned();
   $('list').innerHTML=queue.map((t,i)=>`<li class="${i===idx?'on':''}" data-i="${i}"><img src="${thumb(t.id)}" alt="" loading="lazy" decoding="async"><span>${esc(t.title)}</span><div class="acts">
     <button data-r="${i}" title="Radio">${ICON.radio}</button>
     <button data-n="${i}" title="Play Next">↑</button>
     <button data-u="${i}" title="Move Up">˄</button>
-    ${i===idx?'':`<button data-x="${i}" title="Remove">${ICON.x}</button>`}
+    <button data-x="${i}" title="Not interested: never play this again">${ICON.x}</button>
   </div></li>`).join('');
   const on=$('list').querySelector('.on');if(on)$('list').scrollTop=on.offsetTop-$('list').clientHeight/2+20;
   const t=queue[idx];if(t&&running)setNow(t);
@@ -318,7 +357,10 @@ $('list').onclick=e=>{
       pre=null;render();return;
     }
     if(b.dataset.x!==undefined){
-      if(i===idx)return;
+      const t=queue[i];if(!t)return;
+      banSong(t);
+      say('Blocked: '+t.title+'. It will not come back.',[['Undo',()=>{unbanSong(t);render()}]],4500);
+      if(i===idx){if(queue.length>1&&!fading)nextSong();return render()}   /* playing now: mix to the next song, then it is taken out of the list */
       queue.splice(i,1);
       if(i<idx)idx--;
       if(pre){if(i===pre.i)pre=null;else if(i<pre.i)pre.i--}
@@ -338,6 +380,12 @@ function setQueue(items){if(!items.length)return busy('No songs found.');queue=$
 
 function hardStart(at){
   if(ready<2){pending=()=>hardStart(at);return say('Players are loading. Starting in a moment…')}
+  if(queue.length&&isBanned(queue[idx])){                              /* a blocked song is never started: take the next one that is not blocked */
+    let j=queue.findIndex((t,i)=>i>=idx&&!isBanned(t));if(j<0)j=queue.findIndex(t=>!isBanned(t));
+    if(j<0){queue.length=0;idx=0;render();return say('Those songs are all on your blocked list.')}
+    idx=j;
+  }
+  purgeBanned();
   ac();running=true;paused=false;fading=false;fd=null;pre=null;
   P.forEach(p=>p.stopVideo());
   active=0;vol(0,100);vol(1,0);op(0,1);op(1,0);xt=[0,0];sugg=[0,0];
@@ -427,6 +475,10 @@ function love(){
   say(loved[t.id]?'Loved. It will always play in full.':'Removed from loved',[],2400);
 }
 $('bPlus').onclick=()=>extend(30);$('bFull').onclick=setFull;$('bLove').onclick=love;
+$('bBan').onclick=()=>{const t=queue[idx];if(!t)return;banSong(t);say('Blocked: '+t.title+'. It will not come back.',[['Undo',()=>{unbanSong(t);render()}]],4500);if(queue.length>1&&!fading)nextSong();else render()};
+$('banOpen').onclick=()=>{const l=$('banList');l.hidden=!l.hidden;banDraw()};
+$('banList').onclick=e=>{const b=e.target.closest('button[data-u]');if(b)unbanSong(b.dataset.u)};
+banDraw();
 $('bAdd').onclick=()=>{
   const t=queue[idx];if(!t)return;
   if(!myList.some(x=>x.id===t.id)){
@@ -949,16 +1001,30 @@ function buildFx(){
 }
 function drawPads(){
   $('pads').innerHTML='';
-  pads.forEach((p,i)=>{const b=document.createElement('button');b.textContent=(i<9?(i+1)+' · ':'')+p.n;b.onclick=()=>editing?openEd(p):firePad(p);$('pads').appendChild(b)});
+  pads.forEach((p,i)=>{
+    const w=document.createElement('div');w.className='padw';
+    const b=document.createElement('button');b.textContent=(i<9?(i+1)+' · ':'')+(p.s==='file'?'★ ':'')+p.n;b.onclick=()=>editing?openEd(p):firePad(p);w.appendChild(b);
+    if(editing){const d=document.createElement('button');d.className='padx';d.textContent='×';d.title='Delete this sound';d.setAttribute('aria-label','Delete '+p.n);d.onclick=e=>{e.stopPropagation();killPad(p)};w.appendChild(d)}
+    $('pads').appendChild(w);
+  });
   buildFx();
+  try{dispatchEvent(new Event('adj-pads'))}catch(e){}
+}
+/* delete a sound everywhere: the list, the saved file, the DJ's library, the manual deck */
+function killPad(p){
+  if(!p||!confirm('Delete "'+p.n+'"?'))return;
+  try{localStorage.removeItem('adjPad:'+p.id)}catch(e){}
+  delete cache[p.id];pads=pads.filter(x=>x.id!==p.id);if(lastFx===p.id)lastFx='';
+  if(editPad&&editPad.id===p.id){editPad=null;$('padPanel').hidden=true}
+  savePads();drawPads();
 }
 function openEd(p){editPad=p;$('padPanel').hidden=false;$('pn').value=p.n;$('pv').value=p.v;$('pt').textContent=p.s==='file'?'Your own sound':'Built-in sound'}
 $('pn').oninput=()=>{if(editPad){editPad.n=$('pn').value||'Sound';savePads();drawPads()}};
 $('pv').oninput=()=>{if(editPad){editPad.v=+$('pv').value;savePads()}};
 $('ptest').onclick=()=>editPad&&firePad(editPad);
-$('pdel').onclick=()=>{if(!editPad)return;try{localStorage.removeItem('adjPad:'+editPad.id)}catch(e){}delete cache[editPad.id];pads=pads.filter(x=>x!==editPad);editPad=null;$('padPanel').hidden=true;savePads();drawPads()};
+$('pdel').onclick=()=>killPad(editPad);
 $('pdone').onclick=()=>{$('padPanel').hidden=true;editPad=null};
-$('padEd').onclick=()=>{editing=!editing;$('padEd').classList.toggle('on',editing);$('padEd').textContent=editing?'Done editing':'Edit sounds';if(!editing){$('padPanel').hidden=true}};
+$('padEd').onclick=()=>{editing=!editing;$('padEd').classList.toggle('on',editing);$('padEd').textContent=editing?'Done editing':'Edit sounds';if(!editing){$('padPanel').hidden=true}drawPads()};
 $('padAdd').onclick=()=>{replaceId=null;$('padFile').click()};
 $('prep').onclick=()=>{if(editPad){replaceId=editPad.id;$('padFile').click()}};
 $('padFile').onchange=e=>{
@@ -1048,8 +1114,8 @@ function openSheet(id){document.querySelectorAll('.sheet,#side').forEach(x=>x.cl
 $('bDJ').onclick=()=>{djOn=!djOn;pre=null;$('bDJ').classList.toggle('on',djOn);$('bDJ').textContent=$('djs').textContent=djOn?'DJ on':'DJ off';busy(djOn?'Auto DJ on: mixes, effects and intro skipping':'Plain player: full songs with a simple crossfade')};
 $('djs').onclick=()=>$('bDJ').click();
 let RES=[];
-function playNow(t){if(!queue.length){queue=[t];idx=0}else{queue.splice(idx+1,0,t);idx++}pre=null;hardStart()}
-function playNext(t){if(!queue.length)return playNow(t);queue.splice(idx+1,0,t);pre=null;render();busy('Plays next: '+t.title)}
+function playNow(t){if(isBanned(t))unbanSong(t);if(!queue.length){queue=[t];idx=0}else{queue.splice(idx+1,0,t);idx++}pre=null;hardStart()}
+function playNext(t){if(isBanned(t))unbanSong(t);if(!queue.length)return playNow(t);queue.splice(idx+1,0,t);pre=null;render();busy('Plays next: '+t.title)}
 function addEnd(t){queue.push(t);render();busy('Added to the queue')}
 $('sgo').onclick=async()=>{
   const q=$('sq').value.trim();if(!q)return;$('res').innerHTML='<li>Searching…</li>';
