@@ -47,6 +47,48 @@ async function viaYoutubei(id) {
   throw lastErr || new Error('youtubei.js: no audio format');
 }
 
+/* muxed MP4 (picture + sound in one file, plain progressive download): what a <video> tag needs for Picture in Picture. 480p or below, to spare data. */
+const pickMuxed = list => {
+  const ok = list.filter(f => f && /video\/mp4/.test(f.mime || f.mime_type || f.mimeType || ''));
+  const h = f => f.height || f.qualityLabel && parseInt(f.qualityLabel) || 0;
+  const small = ok.filter(f => h(f) && h(f) <= 480).sort((a, b) => h(b) - h(a));
+  return small[0] || ok.sort((a, b) => h(a) - h(b))[0] || null;
+};
+async function viaYoutubeiVideo(id) {
+  const yt = await innertube();
+  let lastErr;
+  for (const client of ['IOS', 'ANDROID', 'WEB']) {
+    try {
+      const info = await yt.getBasicInfo(id, client);
+      const f = pickMuxed((info.streaming_data && info.streaming_data.formats) || []);
+      if (!f) continue;
+      const url = f.url || (f.decipher && f.decipher(yt.session.player));
+      if (url) return { url, mime: 'video/mp4' };
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr || new Error('youtubei.js: no video format');
+}
+async function viaYtdlVideo(id) {
+  const info = await ytdl.getInfo(id);
+  const f = pickMuxed(info.formats.filter(x => x.hasVideo && x.hasAudio).map(x => Object.assign({}, x, { mime: x.mimeType })));
+  if (!f || !f.url) throw new Error('ytdl: no video format');
+  return { url: f.url, mime: 'video/mp4' };
+}
+function viaYtdlpVideo(id) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(process.env.YTDLP || 'yt-dlp', ['-f', 'best[ext=mp4][height<=480]/best[ext=mp4]', '-g', '--no-playlist', '--', id]);
+    let out = '', t = setTimeout(() => { p.kill(); reject(new Error('yt-dlp timeout')); }, 20000);
+    p.stdout.on('data', d => out += d);
+    p.on('error', e => { clearTimeout(t); reject(e); });
+    p.on('close', code => {
+      clearTimeout(t);
+      const url = out.split('\n')[0].trim();
+      if (code === 0 && /^https?:/.test(url)) resolve({ url, mime: 'video/mp4' });
+      else reject(new Error('yt-dlp failed'));
+    });
+  });
+}
+
 async function viaYtdl(id) {
   const info = await ytdl.getInfo(id);
   const audio = info.formats.filter(f => f.hasAudio && !f.hasVideo);
@@ -71,25 +113,27 @@ function viaYtdlp(id) {
   });
 }
 
-function resolve(id, fresh) {
-  const hit = cache.get(id);
+function resolve(id, fresh, kind) {
+  const key = (kind === 'video' ? 'v:' : '') + id;                // the video file and the audio file of one song are cached apart
+  const hit = cache.get(key);
   if (!fresh && hit && hit.exp > Date.now()) return Promise.resolve(hit);
-  if (inflight.has(id)) return inflight.get(id);
+  if (inflight.has(key)) return inflight.get(key);
+  const fns = kind === 'video' ? [viaYoutubeiVideo, viaYtdlVideo, viaYtdlpVideo] : [viaYoutubei, viaYtdl, viaYtdlp];
   const job = (async () => {
     let err;
-    for (const fn of [viaYoutubei, viaYtdl, viaYtdlp]) {
+    for (const fn of fns) {
       try {
         const r = await fn(id);
         const m = /[?&]expire=(\d+)/.exec(r.url);
         r.exp = Math.min(Date.now() + TTL, m ? +m[1] * 1000 - 60000 : Infinity);
-        cache.set(id, r);
+        cache.set(key, r);
         if (cache.size > 300) cache.delete(cache.keys().next().value);
         return r;
       } catch (e) { if (!err) err = e; }                       // keep the first (most meaningful) reason
     }
     throw err || new Error('could not resolve');
-  })().finally(() => inflight.delete(id));
-  inflight.set(id, job);
+  })().finally(() => inflight.delete(key));
+  inflight.set(key, job);
   return job;
 }
 
@@ -110,8 +154,8 @@ function wantRange(h) {                                       // -> "bytes=a-b",
 }
 const fail = (res, code, msg) => { if (!res.headersSent) { res.status(code).json({ success: false, msg }); } else res.destroy(); };
 
-async function pipeUpstream(req, res, id, fresh) {
-  const r = await resolve(id, fresh);
+async function pipeUpstream(req, res, id, fresh, kind) {
+  const r = await resolve(id, fresh, kind);
   const ctl = new AbortController();
   const stop = () => ctl.abort();
   res.on('close', stop);
@@ -123,14 +167,14 @@ async function pipeUpstream(req, res, id, fresh) {
     throw e;
   }
   if ((up.status === 403 || up.status === 404 || up.status === 410) && !fresh) {   // the URL expired or is blocked: look it up again, once
-    cache.delete(id); try { ctl.abort(); } catch (e) {}
+    cache.delete((kind === 'video' ? 'v:' : '') + id); try { ctl.abort(); } catch (e) {}
     res.off('close', stop);
-    return pipeUpstream(req, res, id, true);
+    return pipeUpstream(req, res, id, true, kind);
   }
   if (up.status === 416) { res.setHeader('Content-Range', up.headers.get('content-range') || 'bytes */0'); return res.status(416).end(); }
   if (!up.ok && up.status !== 206) throw new Error('upstream ' + up.status);
 
-  const h = { 'Content-Type': r.mime || up.headers.get('content-type') || 'audio/mp4', 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=3600' };
+  const h = { 'Content-Type': r.mime || up.headers.get('content-type') || (kind === 'video' ? 'video/mp4' : 'audio/mp4'), 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=3600' };
   const cr = up.headers.get('content-range'), cl = up.headers.get('content-length');
   if (cr) h['Content-Range'] = cr;
   if (cl) h['Content-Length'] = cl;
@@ -172,6 +216,21 @@ module.exports = function mount(app) {
     const id = String(req.query.videoId || 'dQw4w9WgXcQ');
     if (!ID_RE.test(id)) return fail(res, 400, 'videoId must be an 11 character YouTube id');
     try { res.json(await check(id)); } catch (e) { fail(res, 500, String(e.message || e)); }
+  });
+  /* GET /api/video?videoId=XXXXXXXXXXX : the picture + sound of a song as one MP4, so the page can float it with Picture in Picture */
+  app.options('/api/video', (_req, res) => { corsHeaders(res); res.status(204).end(); });
+  app.get('/api/video', async (req, res) => {
+    corsHeaders(res);
+    const id = String(req.query.videoId || '');
+    if (!ID_RE.test(id)) return fail(res, 400, 'videoId must be an 11 character YouTube id');
+    if (open >= MAX_OPEN) return fail(res, 503, 'busy, try again');
+    open++; res.on('close', () => { open--; });
+    try {
+      await pipeUpstream(req, res, id, false, 'video');
+    } catch (e) {
+      console.error('/api/video', id, e.message);
+      fail(res, /no video/i.test(e.message) ? 404 : 502, 'could not stream this video');
+    }
   });
   app.options('/api/stream', (_req, res) => { corsHeaders(res); res.status(204).end(); });
   app.get('/api/stream', async (req, res) => {
