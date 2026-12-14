@@ -97,10 +97,37 @@ async function analyzePCM(ch0,ch1,sr){
   beats.forEach((t,k)=>{const i=Math.round(t*fps);let pkv=0;for(let q=0;q<10&&i+q<n;q++)pkv=Math.max(pkv,L[i+q]);acc[k%4]+=pkv;chg[k%4]+=secChange(t)});
   const zs=v=>{const mu=v.reduce((p,q)=>p+q,0)/v.length,sd=Math.sqrt(v.reduce((p,q)=>p+(q-mu)*(q-mu),0)/v.length)||1;return v.map(x=>(x-mu)/sd)};
   const na=zs(acc),nc=zs(chg);let dj=0,dv=-1e9;for(let j=0;j<4;j++){const v=na[j]+.6*nc[j];if(v>dv){dv=v;dj=j}}
-  const bar0=beat0+dj*Bs,barLen=4*Bs,pc=new Array(8).fill(0);
+  const bar0=beat0+dj*Bs,barLen=4*Bs;
+  /* BEAT START: where the instrumental / beat really begins. Spoken intros, skits, film clips and quiet ambience have no steady kick, so they are
+     skipped. A beat counts as "driving" when a low-band (kick) hit lands on it and the low band is audible; the beat start is the first driving
+     beat that is followed by a steady run of driving beats, taken as the song's own entry point. */
+  let bs=first;
+  {
+    const loSamp=[];for(let i=Math.round(first*fps);i<n;i+=10)loSamp.push(L[i]);
+    loSamp.sort((x,y)=>x-y);const lvlLo=loSamp[Math.floor(loSamp.length*.75)]||1e-6;
+    const hw=Math.max(1,Math.round(.045*fps));
+    const hit=t=>{const i=Math.max(0,Math.round(t*fps));let o=0,l=0;if(i>=n)return[0,0];for(let q=Math.max(0,i-hw);q<=Math.min(n-1,i+hw);q++){if(ol[q]>o)o=ol[q];if(L[q]>l)l=L[q]}return[o,l]};
+    const refs=[];for(let k=0;k<beats.length&&k<400;k++)refs.push(hit(beats[k])[0]);
+    refs.sort((x,y)=>x-y);const refO=refs[Math.floor(refs.length*.7)]||1e-6;
+    let t0=beat0-Math.floor(beat0/Bs)*Bs;while(t0-Bs>=first-.2)t0-=Bs;
+    const cand=[];for(let t=t0;t<Math.min(n/fps-3,first+100);t+=Bs)cand.push(t);
+    const hs=cand.map(hit),drv=hs.map(h=>h[0]>=.3*refO&&h[1]>=.25*lvlLo);
+    let found=-1;
+    for(let k=0;k<cand.length-6&&found<0;k++){
+      if(!drv[k])continue;let c=0;const run=[];for(let j=0;j<8&&k+j<cand.length;j++){if(drv[k+j])c++;run.push(hs[k+j][0])}
+      if(c<6)continue;
+      run.sort((x,y)=>x-y);const med=run[run.length>>1];
+      if(hs[k][0]>=.55*med)found=k;                                /* the first beat must hit as hard as the beats after it: a word or a breath does not */
+    }
+    if(found>=0){
+      bs=Math.max(first,cand[found]);                                /* the first real beat: the song's own downbeat is not forced, it may differ from the bar grid */
+      if(bs-first<.4)bs=first;
+    }
+  }
+  const pc=new Array(8).fill(0);
   for(let k=0;;k++){const t=bar0+k*barLen;if(t*fps>=n-2)break;if(t>=0)pc[((k%8)+8)%8]+=secChange(t)}
   let ph8=0,pv=-1;for(let j=0;j<8;j++)if(pc[j]>pv){pv=pc[j];ph8=j}
-  return{v:1,bpm:+bpm.toFixed(2),a:+bar0.toFixed(3),ph:ph8,conf:+conf.toFixed(2),first:+first.toFixed(2),main:+main.toFixed(2),lvl:+lvl.toFixed(4),dur:+(n/fps).toFixed(1),e};
+  return{v:2,bpm:+bpm.toFixed(2),a:+bar0.toFixed(3),ph:ph8,conf:+conf.toFixed(2),first:+first.toFixed(2),bs:+bs.toFixed(2),main:+main.toFixed(2),lvl:+lvl.toFixed(4),dur:+(n/fps).toFixed(1),e};
 }
 
 /* short sound -> features: how long, where the hit is, rising / falling, rhythmic, bright, voice-like */
@@ -141,6 +168,7 @@ const saveDNA=()=>{
 };
 const fails={},busy=new Set();
 const goodGrid=r=>!!(r&&r.bpm&&r.conf>=CONF&&r.a!=null);
+const stale=id=>!DNA[id]||!(DNA[id].v>=2);                          /* records from the older analysis have no beat start: listen again */
 const eAt=(r,t)=>{if(!r||!r.e||!r.e.length)return .8;const i=clamp(Math.floor(t),0,r.e.length-1);return r.e[i]/100};
 
 async function readCapped(url,cap){
@@ -163,7 +191,7 @@ function urlsFor(id){
 }
 const decode=buf=>new Promise((res,rej)=>{try{const p=AC.decodeAudioData(buf,res,rej);if(p&&p.then)p.then(res,rej)}catch(e){rej(e)}});
 async function analyzeTrack(t){
-  const id=t&&t.id;if(!id||DNA[id]||busy.has(id)||(fails[id]||0)>=2||typeof AC==='undefined'||!AC)return;
+  const id=t&&t.id;if(!id||!stale(id)||busy.has(id)||(fails[id]||0)>=2||typeof AC==='undefined'||!AC)return;
   busy.add(id);
   try{
     let buf=null;
@@ -173,7 +201,7 @@ async function analyzeTrack(t){
     if(!buf)throw new Error('no audio');
     const rec=await analyzePCM(buf.getChannelData(0),buf.numberOfChannels>1?buf.getChannelData(1):null,buf.sampleRate);
     if(!rec)throw new Error('too short');
-    DNA[id]=rec;order.push(id);saveDNA();
+    if(!DNA[id])order.push(id);DNA[id]=rec;planCache.clear();saveDNA();
   }catch(e){fails[id]=(fails[id]||0)+1}
   finally{busy.delete(id)}
 }
@@ -182,7 +210,7 @@ function listenAhead(){
   try{ensureFx();
     if(!on('mixAI')&&!on('mixBeat')&&!on('mixFx'))return;
     const list=[queue[idx],queue[idx+1],queue[idx+2],queue[idx+3]].filter(Boolean);
-    list.forEach(t=>{if(!DNA[t.id]&&!busy.has(t.id))chain=chain.then(()=>analyzeTrack(t)).then(()=>yieldUI())});
+    list.forEach(t=>{if(stale(t.id)&&!busy.has(t.id))chain=chain.then(()=>analyzeTrack(t)).then(()=>yieldUI())});
   }catch(e){}
 }
 
@@ -191,7 +219,7 @@ const userFade=()=>{const mf=+ls.get('adjManualFade',0);return mf>1?Math.min(30,
 const planCache=new Map();
 /* ro = outgoing song DNA (may be missing), ri = incoming DNA */
 function planMix(ro,ri){
-  const key=(ro?ro.a+'/'+ro.bpm:'-')+'|'+(ri?ri.a+'/'+ri.bpm+'/'+ri.main+'/'+ri.first:'-')+'|'+userFade();
+  const key=(ro?ro.a+'/'+ro.bpm:'-')+'|'+(ri?ri.a+'/'+ri.bpm+'/'+ri.main+'/'+ri.first+'/'+ri.bs:'-')+'|'+userFade();
   if(planCache.has(key))return planCache.get(key);
   let F=userFade(),r=1,match=false,fold=1;
   const gO=goodGrid(ro),gI=goodGrid(ri);
@@ -205,9 +233,16 @@ function planMix(ro,ri){
   let E=null,D=null;
   if(ri){
     D=ri.main;
-    let raw=Math.max(ri.first,D-F*r);
-    if(gI){const bl=240/ri.bpm,k=Math.floor((raw+.15-ri.a)/bl);raw=ri.a+k*bl}      /* the bar line at or just before it */
-    E=clamp(raw,0,45);
+    if(gI&&ri.bs!=null){
+      /* the incoming song enters where its beat / instrumental starts: words, skits and clips before it are cut */
+      E=clamp(ri.bs,0,60);
+      /* the beat starts thin and builds: stretch the blend by two bars (max 20 s) so the transition has room */
+      if(gO){const bar=240/ro.bpm;if(eAt(ri,E+F*r)<.6&&F<16)F=Math.min(20,F+2*bar)}
+    }else{
+      let raw=Math.max(ri.first,D-F*r);
+      if(gI){const bl=240/ri.bpm,k=Math.floor((raw+.15-ri.a)/bl);raw=ri.a+k*bl}      /* the bar line at or just before it */
+      E=clamp(raw,0,45);
+    }
     if(E<.3)E=0;
   }
   const out={F,r,match,fold,E,D,gO,gI};
@@ -232,7 +267,7 @@ window.startFor=function(t){const p=entryFor(t);return p?p.E:_startFor.apply(thi
 window.mergePoint=function(t){
   const p=entryFor(t);
   if(!p)return _mergePoint.apply(this,arguments);
-  const r=dnaOf(t),why=p.E<.5?'AI: starts straight away':('AI: intro to '+(r.main).toFixed(0)+'s');
+  const r=dnaOf(t),why=p.E<.5?'AI: beat starts straight away':('AI: beat starts at '+p.E.toFixed(0)+'s, intro skipped');
   return{start:p.E,why};
 };
 
@@ -307,11 +342,19 @@ async function listenToEffects(){
   try{await profileAll();for(const p of pads)await profilePad(p);ls.set(PROFILE_KEY,JSON.stringify(storedFx))}catch(e){}
 }
 const recent=[];let fxState=0;
+/* a sound you delete disappears from the DJ's library at once */
+addEventListener('adj-pads',()=>{try{const alive=new Set(pads.map(p=>'pad:'+p.id));Object.keys(FXP).forEach(k=>{if(k.startsWith('pad:')&&!alive.has(k))delete FXP[k]});
+  Object.keys(storedFx).forEach(k=>{if(k.startsWith('pad:')&&!alive.has(k.split(':').slice(0,2).join(':')))delete storedFx[k]});ls.set(PROFILE_KEY,JSON.stringify(storedFx));
+  recent.splice(0,recent.length,...recent.filter(id=>!id.startsWith('pad:')||alive.has(id)));
+  pads.forEach(p=>{if(!FXP['pad:'+p.id])profilePad(p)})}catch(e){}});
 function ensureFx(){if(fxState||typeof AC==='undefined'||!AC)return;fxState=1;listenToEffects()}
 
 /* score every effect against this mix. ctx: {F, drop (s into fade or null), dE (incoming end energy - outgoing start energy), matched, gap(tempo gap 0..), eOut, eIn} */
 function pickEffect(ctx){
-  const list=Object.values(FXP).filter(x=>x&&x.kind);if(!list.length)return null;
+  const alive=new Set(pads.map(p=>'pad:'+p.id));                      /* an effect you deleted is never played */
+  let list=Object.values(FXP).filter(x=>x&&x.kind&&(x.src!=='pad'||alive.has(x.id)));if(!list.length)return null;
+  const mine=list.filter(x=>x.src==='pad'&&x.pad&&x.pad.s==='file');   /* sounds you added yourself come first */
+  if(mine.length)list=mine;
   const hasDrop=ctx.drop!=null&&ctx.drop>.25*ctx.F&&ctx.drop<=ctx.F+.8;
   let best=null;
   for(const x of list){
@@ -328,6 +371,7 @@ function pickEffect(ctx){
     s+=Math.random()*.06;
     if(!best||s>best.s)best={x,s};
   }
+  if(mine.length)return best?best.x:null;                              /* your own sound plays on every mix, the DJ only chooses which one and where it lands */
   if(!best||best.s<.45)return null;
   return best.x;
 }
