@@ -816,8 +816,8 @@ async function extendRadio(){
   extending=true;extAt=Date.now();
   try{
     const have=new Set(queue.map(t=>t.id)),cur=queue[idx],last=queue[queue.length-1];
-    /* the radio's own seed, then the song playing now, then the last song in the list: the next one is tried when a seed has nothing new left */
-    const seeds=[extN++%2?cur:(radioSeed||cur),radioSeed,cur,last].filter((s,i,a)=>s&&a.indexOf(s)===i);
+    /* the song playing now first (the radio follows where it has drifted to), every third time the radio's own seed (so it does not wander off), then the last song in the list: the next one is tried when a seed has nothing new left */
+    const seeds=[extN++%3===2?(radioSeed||cur):cur,radioSeed,cur,last].filter((s,i,a)=>s&&a.indexOf(s)===i);
     let fresh=[];
     for(const seed of seeds){
       try{fresh=(await radioPool(seed,await meta1(seed),true)).filter(t=>!have.has(t.id))}catch(e){fresh=[]}
