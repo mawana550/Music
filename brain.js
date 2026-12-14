@@ -293,7 +293,7 @@ function smartPick(){
   LK.pick='';
   if(!smartOK||pre||queue.length<3||idx+2>=queue.length)return;
   if(lockLive())return slotPick();                                       // artist lock on: the 10-song slot picker decides
-  if(radioOn)return vibePick();                                          // radio without a lock: pick by vibe (energy + BPM + taste), artists kept apart
+  if(radioOn){if(window.djNext&&window.djNext.pick&&window.djNext.pick())return;return vibePick()}   // radio without a lock: nextsong.js picks first (genre, beat, energy, momentum, feedback); vibePick() is the fallback
   const T=taste(),cur=queue[idx],hr=B.h[bucket()]||{},rec=J('adjRecent',[]).map(r=>r.id),ca=ak(cur);
   
   // Get the exact energy and genre of the current song
