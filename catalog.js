@@ -182,7 +182,7 @@ function hybrid(i) {
   const o = {};
   ['loadVideoById', 'playVideo', 'pauseVideo', 'stopVideo', 'seekTo', 'getCurrentTime', 'getDuration', 'getPlayerState', 'setVolume', 'setPlaybackRate', 'getPlaybackRate', 'getVideoData']
     .forEach(k => { const f = p[k]; o[k] = typeof f === 'function' ? f.bind(p) : () => undefined; });
-  let cat = false, vid = '', pend = 0, vol = 100, played = false;
+  let cat = false, vid = '', pend = 0, vol = 100, played = false, gate = 0, skipGate = false;
   let src = null, gain = null, rampEnd = 0;
   const wantGain = () => !volOK && gainOn();
   const ramping = () => performance.now() < rampEnd;
@@ -228,6 +228,18 @@ function hybrid(i) {
   p.loadVideoById = function (a) {
     const id = typeof a === 'string' ? a : a && a.videoId, at = (a && a.startSeconds) || 0, m = id && matches.get(id);
     const wantVid = typeof vidOn !== 'undefined' && vidOn;      /* video mode: the catalog has no picture, so YouTube plays (videomode.js finds the official video) */
+    const my = ++gate;
+    /* video mode and this song's official video is not known yet: hold the load for a moment (2.5 s at most) while it is looked up, so the
+       song starts on its video straight away instead of starting on the audio upload and switching afterwards. Songs that were looked up
+       ahead of time in the background (videomode.js prefetch) are known already and start at once. */
+    const ov = window.officialVideo, tk = wantVid && id && !skipGate && ov && ov.need && ov.need(id);
+    if (tk) {
+      Promise.race([ov.find(tk), new Promise(r => setTimeout(r, 2500))]).then(() => {
+        if (my !== gate) return;                                 /* another song was loaded, or this deck was stopped, meanwhile */
+        skipGate = true; try { p.loadVideoById(a); } finally { skipGate = false; }
+      });
+      return;
+    }
     if (!m || !m.url || bad.has(id) || wantVid) {               /* not in the catalog (or not known yet, or video mode): YouTube */
       if (cat) clear();
       const al = wantVid && id && window.vidAlias && window.vidAlias[id];
@@ -247,7 +259,7 @@ function hybrid(i) {
   };
   p.playVideo = function () { if (!cat) return o.playVideo(); el.muted = !sound(); const pr = el.play(); if (pr && pr.catch) pr.catch(() => {}); };
   p.pauseVideo = function () { if (!cat) return o.pauseVideo(); try { el.pause(); } catch (e) {} };
-  p.stopVideo = function () { try { o.stopVideo(); } catch (e) {} if (cat) clear(); };
+  p.stopVideo = function () { gate++; try { o.stopVideo(); } catch (e) {} if (cat) clear(); };
   p.seekTo = function (s, allow) { if (!cat) return o.seekTo(s, allow); if (el.readyState > 0) { try { el.currentTime = s; } catch (e) {} } else pend = s; };
   p.getCurrentTime = function () { return cat ? (el.currentTime || 0) : o.getCurrentTime(); };
   p.getDuration = function () { return cat ? (isFinite(el.duration) ? el.duration : 0) : o.getDuration(); };
