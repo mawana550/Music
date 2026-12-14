@@ -50,3 +50,35 @@
   .pl2 .bar{height:8px}
   .pl2{font-size:13px}
 }
+
+
+/* ===== phone bottom bar: four big buttons, everything else behind More ===== */
+@media (max-width:900px),(pointer:coarse){
+  #dock #tools{display:flex!important;flex-wrap:nowrap!important;overflow:visible!important;justify-content:space-between!important;align-items:center;gap:8px;width:100%;padding:4px 2px 0}
+  #dock #tools>*:not(#bLove):not(#bQ):not(#bMode):not(#vMore){display:none!important}
+  #dock #tools #bLove,#dock #tools #bQ{width:52px;height:52px;flex:none}
+  #dock #tools #bLove svg,#dock #tools #bQ svg{width:25px;height:25px}
+  #dock #tools #bMode{flex:1 1 auto;justify-content:center;height:52px;padding:0 14px;font-size:15px;border-radius:26px}
+  #dock #tools #vMore{display:inline-flex!important;flex:none;width:auto;height:52px;padding:0 18px;border-radius:26px;gap:8px;font-size:15px;font-weight:700}
+  #dock #tools #vMore svg{width:24px;height:24px;fill:currentColor;stroke:none}
+  #dock #tools #vMore::after{content:"More"}
+  body.moreopen #vMore{background:#fff;color:#2a0d12}
+
+  #moreBack{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.55);opacity:0;pointer-events:none;transition:opacity .25s}
+  #moreSheet{position:fixed;left:0;right:0;bottom:0;z-index:61;max-height:78vh;max-height:78dvh;overflow:auto;-webkit-overflow-scrolling:touch;
+    padding:8px 14px calc(env(safe-area-inset-bottom,0px) + 18px);border-radius:26px 26px 0 0;background:rgba(20,8,26,.97);border:1px solid rgba(255,255,255,.14);border-bottom:0;
+    box-shadow:0 -20px 50px -10px rgba(0,0,0,.8);transform:translateY(105%);transition:transform .3s cubic-bezier(.2,1,.3,1)}
+  body.moreopen #moreBack{opacity:1;pointer-events:auto}
+  body.moreopen #moreSheet{transform:none}
+  #moreSheet .mgrab{width:44px;height:5px;border-radius:3px;background:rgba(255,255,255,.3);margin:4px auto 6px}
+  #moreSheet h4{margin:14px 4px 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.6;font-weight:600}
+  #moreSheet .mgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  #moreSheet .mtile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:88px;padding:12px 6px;border-radius:18px;color:#fff;
+    background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.14);font:inherit;font-size:13px;font-weight:600;line-height:1.2;text-align:center;cursor:pointer}
+  #moreSheet .mtile:active{transform:scale(.95);background:rgba(255,255,255,.2)}
+  #moreSheet .mtile.on{background:linear-gradient(135deg,var(--c1),var(--c2));border-color:transparent}
+  #moreSheet .mtile svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  #moreSheet .mtile .mtxt{font-size:19px;line-height:28px;height:28px}
+}
+#moreBack,#moreSheet{display:none}
+@media (max-width:900px),(pointer:coarse){#moreBack,#moreSheet{display:block}}
