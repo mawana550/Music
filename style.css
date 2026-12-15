@@ -376,3 +376,10 @@ input[type=range].eq-slider::-webkit-slider-thumb{-webkit-appearance:none;width:
 
 /* while two songs trade places the big blurred background lights stand still, so the transition gets the whole graphics budget */
 body.mixing .b,body.mixing .beam,body.mixing .ring i,body.mixing .halo,body.mixing .halo i{animation-play-state:paused}
+
+
+/* close (X) buttons: big enough to hit, and on a scrolling sheet it stays pinned at the top right instead of scrolling away */
+.x{width:40px;height:40px;cursor:pointer;touch-action:manipulation}
+.x::after{content:"";position:absolute;inset:-6px}
+.sheet>.x{position:sticky;top:6px;right:auto;margin:0 0 -40px auto;z-index:8;background:rgba(40,26,46,.95);border:1px solid rgba(255,255,255,.28)}
+.sheet>.x svg{width:18px;height:18px}
