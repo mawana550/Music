@@ -348,7 +348,7 @@ async function pkSearch(){
   const q=$('mPkQ').value.trim();if(!q)return;
   $('mPkL').innerHTML='<div class="msg">Searching…</div>';
   const prev=srcMode;
-  try{srcMode='video';const r=await search(q,25);pkRender([['Results',r]],'No results. Try other words.')}
+  try{srcMode='video';const r=await(window.smartSearch||search)(q,25,'video');pkRender([['Results',r]],'No results. Try other words.')}
   catch(e){$('mPkL').innerHTML=`<div class="msg">${esc(e.message||'Search failed')}</div>`}
   finally{srcMode=prev}
 }
