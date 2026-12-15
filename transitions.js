@@ -100,7 +100,7 @@ function apply(e,isIn,p,name){
 /* ------------------------------------------------------------------ sound effects
    Built with Web Audio (no files needed). Each one is timed to the length of the crossfade and sent through the app's effects volume. */
 const SFX={};
-function out(){const c=ac();const g=c.createGain();g.gain.value=.9;g.connect(mg);return g}
+function out(){const c=ac();const g=c.createGain();g.gain.value=1.3;g.connect(mg);return g}
 function noise(c,d){const n=Math.max(1,c.sampleRate*d|0),b=c.createBuffer(1,n,c.sampleRate),a=b.getChannelData(0);for(let i=0;i<n;i++)a[i]=Math.random()*2-1;const s=c.createBufferSource();s.buffer=b;return s}
 function bell(g,t,d,pk,fade){g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(pk,t+d*(fade||.5));g.gain.exponentialRampToValueAtTime(.0001,t+d)}
 /* noise sweep (the classic whoosh) from f0 to f1 over d seconds */
