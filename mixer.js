@@ -372,32 +372,48 @@ function pickEffect(ctx){
     if(!best||s>best.s)best={x,s};
   }
   if(mine.length)return best?best.x:null;                              /* your own sound plays on every mix, the DJ only chooses which one and where it lands */
-  if(!best||best.s<.45)return null;
-  return best.x;
+  return best?best.x:null;
 }
 
-/* play one effect so that its "hit" lands at tHit seconds from now (audio clock, exact even with the screen off) */
+/* play one effect so that its "hit" lands at tHit seconds from now (audio clock, exact even with the screen off). Returns false when nothing could be played. */
+const FXGAIN=1.3;                                                     /* effects sit clearly on top of the music */
 function playEffect(x,tHit,F){
+  try{AC.resume()}catch(e){}
   const t0=AC.currentTime+.03;
   if(x.src==='kit'){
     let d,start;
     if(x.kind==='down'){d=clamp(F*.8,1.2,10);start=F*.1}
     else if(x.kind==='riser'){d=clamp(tHit/Math.max(.3,x.hit||.8),1.2,10);start=Math.max(0,tHit-(x.hit||.8)*d)}
     else{d=clamp(F*.7,1.2,10);start=Math.max(0,tHit-(x.hit||.5)*d)}
-    const g=AC.createGain();g.gain.value=.9;g.connect(mg);
-    window.vfxKit[x.name](AC,g,t0+start,d);return;
+    const g=AC.createGain();g.gain.value=.9*FXGAIN;g.connect(mg);
+    window.vfxKit[x.name](AC,g,t0+start,d);return true;
   }
-  const p=x.pad,hit=AC.createGain();hit.gain.value=p.v==null?1:p.v;hit.connect(mg);
+  const p=x.pad,hit=AC.createGain();hit.gain.value=(p.v==null?1:p.v)*FXGAIN;hit.connect(mg);
   if(p.s==='file'||p.s==='url'){
-    const b=cache[p.id];if(!b)return;
-    const s=AC.createBufferSource();s.buffer=b;s.connect(hit);s.start(t0+Math.max(0,tHit-(x.peak||0)));return;
+    const b=cache[p.id];if(!b)return false;                            /* clip not decoded (yet): the caller plays a built-in sound instead */
+    const s=AC.createBufferSource();s.buffer=b;s.connect(hit);s.start(t0+Math.max(0,tHit-(x.peak||0)));return true;
   }
   OUT=hit;
   try{
     const st=t0+Math.max(0,tHit-(x.peak||0));
     if(p.s==='riser'){const d=clamp(tHit,1,8);S.riser(t0+Math.max(0,tHit-d),d)}
     else if(S[p.s])S[p.s](st,2);
+    else return false;
   }finally{OUT=null}
+  return true;
+}
+/* a mix is never silent: when the DJ finds nothing that fits (or a sound cannot play) one of the built-in transition sounds plays instead */
+const KIT_ORDER=['whoosh','swell','soft','cube','sparkle','flip','glass','warp','grid','drain','boom','strobe'];
+let kitN=Math.random()*KIT_ORDER.length|0;
+function fallbackEffect(F,tHit){
+  try{
+    const kit=window.vfxKit;if(!kit)return null;
+    const name=KIT_ORDER[kitN++%KIT_ORDER.length];if(!kit[name])return null;
+    AC.resume();
+    const t0=AC.currentTime+.03,d=clamp(F*.8,1.5,10),g=AC.createGain();g.gain.value=.9*FXGAIN;g.connect(mg);
+    kit[name](AC,g,t0+Math.max(0,tHit-d*.5),d);
+    return name;
+  }catch(e){return null}
 }
 
 /* =============================================================== the live mix */
@@ -467,16 +483,19 @@ function startMix(x){
       let drop=null;if(ri&&ri.main>cI+.3)drop=(ri.main-cI)/rate;
       const eOut=ro?eAt(ro,cOut):.8,eIn=ri?eAt(ri,cI+F*rate):.8,dE=eIn-eOut;
       const ctx={F,drop,dE,eOut,eIn,matched:!!info.sync,gap:gO&&gI?Math.abs(Math.log(ro.bpm/ri.bpm)):0};
+      try{ensureFx()}catch(e){}
       const fx=pickEffect(ctx);
+      let tHit;
+      if(drop!=null&&drop>.25*F&&drop<=F+.8)tHit=drop;
+      else if(gO){const bl=240/ro.bpm;let best=F*.5;for(let k=0;k<64;k++){const tt=ro.a+k*bl-cOut;if(tt>F*.3){best=tt;break}}tHit=Math.min(best,F*.9)}
+      else tHit=F*.5;
+      tHit=Math.max(.2,tHit);
+      let played=false;
       if(fx){
-        let tHit;
-        if(drop!=null&&drop>.25*F&&drop<=F+.8)tHit=drop;
-        else if(gO){const bl=240/ro.bpm;let best=F*.5;for(let k=0;k<64;k++){const tt=ro.a+k*bl-cOut;if(tt>F*.3){best=tt;break}}tHit=Math.min(best,F*.9)}
-        else tHit=F*.5;
-        playEffect(fx,Math.max(.2,tHit),F);
-        recent.unshift(fx.id);recent.length=Math.min(recent.length,3);
-        info.fx=fx;
+        try{played=playEffect(fx,tHit,F)}catch(e){played=false}
+        if(played){recent.unshift(fx.id);recent.length=Math.min(recent.length,3);info.fx=fx}
       }
+      if(!played){const nm=fallbackEffect(F,tHit);if(nm)info.fx={name:nm,id:'kit:'+nm}}
     }catch(e){}
   }
   try{
