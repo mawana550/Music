@@ -73,4 +73,37 @@ document.addEventListener('touchend', e => {
   e.preventDefault();
   const s = x.closest('.sheet,#side'); if (s) s.classList.remove('open');
 }, { passive: false });
+
+/* ---- Up next list on a phone: the row buttons (radio, play next, move up, X = never play) ----
+   1. A tap is handled on touchend, so it still works when the list has just been scrolled (iOS swallows the "click" of a tap that stops a scroll).
+   2. While a finger is on the list the list is not rebuilt (render() replaced the buttons between touch start and end, which lost the tap). */
+{
+  const list = $('list');
+  if (list) {
+    let st = null, busy = false, bt = 0, pend = 0;
+    const free = () => { clearTimeout(bt); bt = setTimeout(() => { busy = false; }, 350); };
+    list.addEventListener('touchstart', e => {
+      busy = true; clearTimeout(bt);
+      const b = e.target.closest && e.target.closest('button'), t = e.touches[0];
+      st = b && e.touches.length === 1 ? { b, x: t.clientX, y: t.clientY, s: list.scrollTop } : null;
+    }, { passive: true });
+    list.addEventListener('touchmove', () => { busy = true; clearTimeout(bt); }, { passive: true });
+    list.addEventListener('touchcancel', () => { st = null; free(); }, { passive: true });
+    list.addEventListener('touchend', e => {
+      const s = st; st = null;
+      if (!s) { free(); return; }
+      const t = e.changedTouches[0];
+      const moved = Math.hypot(t.clientX - s.x, t.clientY - s.y) > 10 || Math.abs(list.scrollTop - s.s) > 2;
+      if (moved || !s.b.isConnected) { free(); return; }
+      e.preventDefault();                                          /* no second "click" after this */
+      busy = false; clearTimeout(bt);
+      try { list.onclick({ target: s.b, stopPropagation() {} }); } catch (err) {}
+    }, { passive: false });
+    const _render = window.render;
+    if (typeof _render === 'function') window.render = function () {
+      if (busy) { clearTimeout(pend); pend = setTimeout(() => window.render(), 400); return; }
+      return _render.apply(this, arguments);
+    };
+  }
+}
 })();
