@@ -106,3 +106,17 @@
   #moreSheet .mx{width:40px;height:40px;padding:0;border-radius:50%;font-size:24px;line-height:1;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.25)}
   #moreSheet .mtile small{display:block;font-size:11px;font-weight:500;opacity:.8;margin-top:-4px}
 }
+
+
+/* ===== Up next list on phones: row buttons big enough for a thumb, X clearly visible ===== */
+@media (max-width:900px),(pointer:coarse){
+  #side{touch-action:pan-y}
+  #list{-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+  #list li{min-height:60px;padding:6px 4px 6px 6px}
+  #list li .acts{gap:0;flex:none}
+  #list li .acts button{width:38px;height:48px;padding:0;border-radius:12px;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+  #list li .acts button svg{width:19px;height:19px;pointer-events:none}
+  #list li .acts button[data-x]{width:48px;color:#ff8a8a}
+  #list li .acts button:active{background:rgba(255,255,255,.22)}
+  #list li .acts button[data-n],#list li .acts button[data-u]{font-size:18px}
+}
