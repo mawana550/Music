@@ -190,6 +190,7 @@ function beginFade(f){
   const m=djOn?'blend':'none';          
   const style='crossfade';
   fd={out,inn,f,m,style,phase:'wait',t00:Date.now(),kick:Date.now(),innPlaying:false};
+  fadeTimerOn();
   let tries=0;
   const kick=()=>{
     if(!fd||fd.phase!=='wait')return;
@@ -280,6 +281,7 @@ function stepFade(){
     try{P[out].pauseVideo()}catch(e){}
     op(out,0);vol(out,0);vol(inn,100);active=inn;fading=false;pre=null;fd=null;
     try{window.vfxEnd&&window.vfxEnd()}catch(e){}
+    wkRate();
     applyQ(P[inn]);
     setTimeout(()=>{if(running&&!fading)warmNext()},2500);
   }
@@ -459,10 +461,19 @@ function tick(){
   if(!pre&&(c>=L-f-10||ended))warmNext();
   if(pre&&(ended||c>=d-.8||(c>=L-f&&(pre.ready||pre.failed||c>=L-f+1.5))))beginFade(f);
 }
+/* BATTERY: nothing wakes the phone 25-45 times a second any more. A 4 Hz timer watches the song; the fast 40 ms timer (the picture and volume curve) exists only while two songs
+   are trading places. A tiny worker thread keeps the mix on time with the screen off: it ticks 4 times a second while hidden, fast only during a mix, and is silent when the screen is on. */
+let fadeTimer=0,wk=null;
+function wkRate(){try{if(wk)wk.postMessage(document.hidden?(fd?50:250):(fd?100:0))}catch(e){}}
+function fadeTimerOn(){
+  if(!fadeTimer)fadeTimer=setInterval(()=>{if(!fd){clearInterval(fadeTimer);fadeTimer=0;wkRate();return}stepFade()},40);
+  wkRate();
+}
 (function startBeat(){
-  setInterval(tick,200);setInterval(stepFade,40);
-  try{let wn=0;const w=new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),50)'],{type:'text/javascript'})));w.onmessage=()=>{if(fd){stepFade();return}if(++wn%4===0)tick()}}catch(e){}
-  document.addEventListener('visibilitychange',()=>{tick();if(!document.hidden)layoutDecks()});
+  setInterval(tick,250);
+  try{wk=new Worker(URL.createObjectURL(new Blob(['let t=0;onmessage=e=>{clearInterval(t);t=0;if(e.data>0)t=setInterval(()=>postMessage(0),e.data)}'],{type:'text/javascript'})));
+    wk.onmessage=()=>{if(fd){stepFade();return}tick()};wkRate()}catch(e){}
+  document.addEventListener('visibilitychange',()=>{tick();wkRate();if(!document.hidden)layoutDecks()});
 })();
 setInterval(()=>{if(running)saveQ()},10000);
 
@@ -624,7 +635,7 @@ async function search(q,n=10,order){
 }
 async function playQs(qs){
   if(!qs.length)return alert('Type some artists and/or pick genres.');
-  try{busy('Finding songs…');$('home').classList.remove('open');const per=Math.max(6,Math.min(15,50/qs.length|0));setQueue(weave(await Promise.all(qs.map(q=>search(q,per)))));radioOn=$('endless').checked}catch(e){alert(e.message)}
+  try{busy('Finding songs…');$('home').classList.remove('open');const per=Math.max(6,Math.min(15,50/qs.length|0));setQueue(weave(await Promise.all(qs.map(q=>(window.smartSearch&&/ songs$/.test(q))?window.smartSearch(q.replace(/ songs$/,''),per).catch(()=>search(q,per)):search(q,per)))));radioOn=$('endless').checked}catch(e){alert(e.message)}
 }
 $('go').onclick=()=>playQs([...$('artists').value.split(',').map(s=>s.trim()).filter(Boolean).map(s=>s+' songs'),...[...document.querySelectorAll('.chip.on')].map(c=>c.dataset.q)]);
 
@@ -1125,7 +1136,7 @@ function playNext(t){if(isBanned(t))unbanSong(t);if(!queue.length)return playNow
 function addEnd(t){queue.push(t);render();busy('Added to the queue')}
 $('sgo').onclick=async()=>{
   const q=$('sq').value.trim();if(!q)return;$('res').innerHTML='<li>Searching…</li>';
-  try{RES=await search(q,20);
+  try{RES=await(window.smartSearch||search)(q,20);
     $('res').innerHTML=RES.map((t,i)=>`<li><img src="${thumb(t.id)}" alt=""><span></span><div class="acts"><button data-a="now" data-i="${i}">Play</button><button data-a="next" data-i="${i}">Next</button><button data-a="end" data-i="${i}">Queue</button></div></li>`).join('')||'<li>No results. Try the Any option.</li>';
     [...$('res').children].forEach((li,i)=>{const sp=li.querySelector('span');if(sp&&RES[i])sp.textContent=RES[i].title+(RES[i].ch?' · '+RES[i].ch:'')})
   }catch(e){$('res').innerHTML='';alert(e.message)}
