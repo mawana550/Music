@@ -906,7 +906,10 @@ function ac(){
     convolver=AC.createConvolver();
     wetGain=AC.createGain();wetGain.gain.value=eqState.p==='theatre'?.35:0;
     dryGain=AC.createGain();dryGain.gain.value=1;
-    let last=mg;eqF.forEach(f=>{last.connect(f);last=f});
+    /* the effects bus gets a soft limiter, so sounds can be properly loud without crackling */
+    const lim=AC.createDynamicsCompressor();lim.threshold.value=-12;lim.knee.value=10;lim.ratio.value=14;lim.attack.value=.001;lim.release.value=.2;
+    mg.connect(lim);
+    let last=lim;eqF.forEach(f=>{last.connect(f);last=f});
     last.connect(dryGain);last.connect(convolver);
     convolver.connect(wetGain);
     dryGain.connect(AC.destination);wetGain.connect(AC.destination);
@@ -915,8 +918,11 @@ function ac(){
     convolver.buffer=buf;
   }
   mg.gain.value=+$('fxv').value;
-  AC.resume();return AC;
+  if(AC.state!=='running')AC.resume();return AC;
 }
+/* the audio engine is woken by the very first tap / click / key and kept awake afterwards (phones put it to sleep and it would stay silent) */
+['pointerdown','touchend','click','keydown'].forEach(ev=>addEventListener(ev,()=>{try{if(!AC||AC.state!=='running')ac()}catch(e){}},{passive:true,capture:true}));
+document.addEventListener('visibilitychange',()=>{try{if(!document.hidden&&AC&&AC.state!=='running')AC.resume()}catch(e){}});
 const eqTxt=v=>v>0?'+'+v:''+v;
 function showEQ(){
   EQ_IDS.forEach((id,i)=>{$(id).value=eqState.g[i];$(id+'Val').textContent=eqTxt(eqState.g[i])});
@@ -1161,6 +1167,8 @@ const SET=['mode','sec','fade','sugg','lovefull','strictlen','smart','vidskip','
 function saveSet(){const o={};SET.forEach(k=>{const e=$(k);o[k]=e.type==='checkbox'?e.checked:e.value});LS.set('adjSet',o);document.body.dataset.lights=$('lights').value}
 $('shSet').addEventListener('change',()=>{saveSet();layoutDecks()});
 (function(){const o=LS.get('adjSet',{});SET.forEach(k=>{if(o[k]==null)return;const e=$(k);if(e.type==='checkbox')e.checked=o[k];else{e.value=o[k]}});document.body.dataset.lights=$('lights').value||'2'})();
+/* one time: effects used to be saved very quiet (or at 0) on some devices, which made every mix effect silent */
+(function(){try{if(!localStorage.getItem('adjFxvV3')){if(+$('fxv').value<.7){$('fxv').value=.9;saveSet()}localStorage.setItem('adjFxvV3','1')}}catch(e){}})();
 
 addEventListener('keydown',e=>{
   if(document.body.classList.contains('manual-open'))return;     /* Manual DJ has its own keys */
