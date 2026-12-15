@@ -1,13 +1,15 @@
-/* phone.js: on phones the bottom bar keeps only the buttons you use all the time (Love, Queue, Mode, More).
-   Everything else opens from "More" as a sheet of big, labelled buttons. Each tile simply presses the original button, so nothing else changes. */
+/* phone.js: the "More" panel, on phones AND on laptops.
+   The player keeps only the buttons you use all the time. Everything else opens from "More" as a panel of big, labelled buttons.
+   On a phone it slides up from the bottom, on a laptop it pops up above the player. Each tile simply presses the original button, so nothing else changes. */
 (() => {
 'use strict';
 const $ = id => document.getElementById(id);
-const phone = () => matchMedia('(max-width:900px),(pointer:coarse)').matches;
 
-/* [button id, label, group] */
+/* [button id, label, group, optional small line under the label] */
+const lockSub = b => { const s = b.querySelector('span'); const t = s ? s.textContent : ''; return b.classList.contains('on') ? 'On · ' + t.replace(/^Locked:\s*/, '') : 'Off · tap to keep this artist'; };
 const TILES = [
   ['bAdd', 'Add to My List', 'This song'], ['bBan', 'Never play', 'This song'], ['bDl', 'Download', 'This song'], ['radio', 'Radio from this', 'This song'],
+  ['bLock', 'Artist lock', 'This song', lockSub],
   ['bPlus', '+30 seconds', 'Playing'], ['bFull', 'Play whole song', 'Playing'], ['jump', 'Skip 10 seconds', 'Playing'], ['mark', 'Song starts here', 'Playing'],
   ['bMyList', 'My List', 'Library'], ['bAlb', 'Album cards', 'Library'], ['bPads', 'Sound effects', 'Library'], ['bSearch', 'Search', 'Library'],
   ['bHome', 'Start menu', 'App'], ['bSet', 'Settings', 'App']
@@ -28,36 +30,47 @@ const glyph = b => {
   const t = (b.textContent || '').trim();
   return '<b class="mtxt">' + (t.length > 4 ? t.slice(0, 3) : t || '•') + '</b>';
 };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function build() {
   let html = '', grp = '';
-  TILES.forEach(([id, label, g]) => {
+  TILES.forEach(([id, label, g, sub]) => {
     if (hiddenNow(id)) return;
     const b = $(id);
     if (g !== grp) { if (grp) html += '</div>'; html += '<h4>' + g + '</h4><div class="mgrid">'; grp = g; }
-    html += '<button type="button" class="mtile' + (b.classList.contains('on') ? ' on' : '') + '" data-id="' + id + '">' + glyph(b) + '<span>' + label + '</span></button>';
+    let small = ''; try { if (sub) small = '<small>' + esc(sub(b)) + '</small>'; } catch (e) {}
+    html += '<button type="button" class="mtile' + (b.classList.contains('on') ? ' on' : '') + '" data-id="' + id + '">' + glyph(b) + '<span>' + label + '</span>' + small + '</button>';
   });
   if (grp) html += '</div>';
-  sheet.innerHTML = '<div class="mgrab"></div>' + html;
+  sheet.innerHTML = '<div class="mgrab"></div><div class="mhead"><b>More</b><button type="button" class="mx" aria-label="Close">×</button></div>' + html +
+    '<p class="mtip">Keyboard: Space = pause · N = next song · P = previous · F = full screen · V = video · 1 to 9 = sound effects</p>';
 }
 const open = () => { build(); document.body.classList.add('moreopen'); };
 const close = () => document.body.classList.remove('moreopen');
 
 back.addEventListener('click', close);
 sheet.addEventListener('click', e => {
+  if (e.target.closest('.mx')) { e.stopPropagation(); return close(); }
   const t = e.target.closest('.mtile'); if (!t) return;
   e.stopPropagation(); close();
   const b = $(t.dataset.id); if (b) setTimeout(() => b.click(), 120);
 });
-/* swipe the sheet down to close it */
+/* swipe the panel down to close it (phones) */
 { let y0 = null;
   sheet.addEventListener('touchstart', e => { y0 = sheet.scrollTop <= 0 ? e.touches[0].clientY : null; }, { passive: true });
   sheet.addEventListener('touchend', e => { if (y0 != null && e.changedTouches[0].clientY - y0 > 70) close(); y0 = null; }, { passive: true }); }
 addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
 
-/* the "..." button opens the sheet on phones (capture phase, so the old show-more-in-a-row behaviour does not run) */
+/* the "..." button opens the panel (capture phase, so the old show-more-in-a-row behaviour does not run) */
 document.addEventListener('click', e => {
-  const m = e.target.closest && e.target.closest('#vMore'); if (!m || !phone()) return;
+  const m = e.target.closest && e.target.closest('#vMore'); if (!m) return;
   e.stopImmediatePropagation(); e.preventDefault();
   document.body.classList.contains('moreopen') ? close() : open();
 }, true);
+
+/* every close (X) button: it closes on the first tap even while a list is still scrolling (a phone swallows the "click" of a tap that stops a scroll) */
+document.addEventListener('touchend', e => {
+  const x = e.target.closest && e.target.closest('.x'); if (!x) return;
+  e.preventDefault();
+  const s = x.closest('.sheet,#side'); if (s) s.classList.remove('open');
+}, { passive: false });
 })();
