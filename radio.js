@@ -14,7 +14,9 @@
 (()=>{
 'use strict';
 const OLD=window.radioPool;                                   /* the original, kept as the last resort */
-const RADIO_SERVER='https://music-ylss.onrender.com';         /* same server as the download button; needs the new /radio endpoint */
+const RADIO_SERVER=(()=>{try{const c=localStorage.getItem('adjMp3Server');if(c)return c.replace(/\/$/,'')}catch(e){}
+  if(/^(localhost|127\.0\.0\.1)$|onrender\.com$/.test(location.hostname)||location.port==='3000')return location.origin;
+  return'https://music-ylss.onrender.com'})();         /* same server as the download button; needs the new /radio endpoint */
 
 const CFG=()=>{let c={};try{c=JSON.parse(localStorage.getItem('adjRadioCfg')||'{}')}catch(e){}
   return{minSec:c.minSec>=0&&c.minSec!=null?+c.minSec:45,maxSec:+c.maxSec>0?+c.maxSec:MAXSEC,size:+c.size>0?+c.size:40,useYTM:c.useYTM!==false}};
