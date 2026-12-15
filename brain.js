@@ -550,7 +550,7 @@ setInterval(()=>{
     b.innerHTML='<svg viewBox="0 0 24 24">'+svg+'</svg>';b.onclick=fn;return b};
   L.append(fab('vGear','Settings',GEAR,()=>$('bSet').click()));
   R.append(fab('vFind','Search',FIND,()=>$('bSearch').click()));
-  const vv=fab('vVid','Switch between audio and video',AUD,()=>$('bVid').click());vv.classList.add('small');R.append(vv);
+  const vv=fab('vVid','Switch between audio and video',AUD,()=>$('bVid').click());vv.classList.add('small');$('box').appendChild(vv);   /* bottom-left of the cover: where the Artist lock used to be */
   const sync=()=>{const on=typeof vidOn!=='undefined'?!!vidOn:$('bVid').classList.contains('on');
     if(vv.classList.contains('on')===on&&vv.dataset.s)return;vv.dataset.s=1;vv.classList.toggle('on',on);
     vv.querySelector('svg').innerHTML=on?VID:AUD;vv.title=on?'Video on: tap for audio only':'Audio only: tap to show the video'};
