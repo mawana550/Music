@@ -40,7 +40,7 @@ function tick() {
     if (cnt && typeof queue !== 'undefined' && queue.length !== lastN) { lastN = queue.length; cnt.textContent = lastN ? lastN + ' song' + (lastN === 1 ? '' : 's') : 'empty'; }
   } catch (e) {}
 }
-tick(); setInterval(tick, 600);
+tick(); setInterval(() => { if (!document.hidden) tick(); }, 1000);
 
 /* Escape closes the right-hand panel */
 addEventListener('keydown', e => {
