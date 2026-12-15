@@ -82,3 +82,27 @@
 }
 #moreBack,#moreSheet{display:none}
 @media (max-width:900px),(pointer:coarse){#moreBack,#moreSheet{display:block}}
+
+
+/* ===== phone: the picture button sits bottom-left of the cover (where the Artist lock used to be); the Artist lock now lives under More ===== */
+#vVid{display:none}
+@media (max-width:900px),(pointer:coarse){
+  .lk-btn{display:none!important}
+  #box>#vVid{display:grid;position:absolute;left:12px;bottom:12px;z-index:10;width:52px;height:52px;
+    background:linear-gradient(135deg,var(--c1),var(--c2));border-color:rgba(255,255,255,.35);
+    box-shadow:0 10px 24px -8px rgba(0,0,0,.75),0 0 26px -4px var(--c1)}
+  #box>#vVid svg{width:26px;height:26px}
+  #box.fs>#vVid{display:none}
+  #poster{padding-bottom:70px!important}                              /* room for the picture button (left) and Download button (right) */
+
+  /* the song list: a real header row, so the close button is never on top of the scrolling list */
+  #side{overflow:hidden}
+  #side .shead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;padding:2px 2px 8px;position:relative;z-index:3}
+  #side .shead h3{margin:0;font-size:14px}
+  #side .shead .x{position:relative;top:auto;right:auto;width:46px;height:46px;flex:none;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.3)}
+  #side .shead .x svg{width:20px;height:20px}
+  #list{overscroll-behavior:contain;-webkit-overflow-scrolling:touch;min-height:0}
+  #moreSheet .mhead{display:flex;align-items:center;justify-content:space-between;margin:2px 4px 0;font-size:16px}
+  #moreSheet .mx{width:40px;height:40px;padding:0;border-radius:50%;font-size:24px;line-height:1;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.25)}
+  #moreSheet .mtile small{display:block;font-size:11px;font-weight:500;opacity:.8;margin-top:-4px}
+}
