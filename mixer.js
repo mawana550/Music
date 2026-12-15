@@ -166,6 +166,10 @@ const saveDNA=()=>{
   while(order.length>MAXREC){delete DNA[order.shift()]}
   ls.set(LSK,JSON.stringify(DNA));
 };
+/* DATA + BATTERY: listening to a song downloads up to 2.4 MB and then crunches it. On a phone (or with Data saver on) the DJ listens to a smaller part
+   of fewer songs ahead; if the phone itself says "data saver" it does not listen in the background at all. */
+const LIGHT=()=>{try{return typeof lowData==='function'&&lowData()}catch(e){return false}};
+const SAVEDATA=()=>{try{return !!(navigator.connection&&navigator.connection.saveData)}catch(e){return false}};
 const fails={},busy=new Set();
 const goodGrid=r=>!!(r&&r.bpm&&r.conf>=CONF&&r.a!=null);
 const stale=id=>!DNA[id]||!(DNA[id].v>=2);                          /* records from the older analysis have no beat start: listen again */
@@ -196,7 +200,7 @@ async function analyzeTrack(t){
   try{
     let buf=null;
     for(const u of urlsFor(id)){
-      try{const raw=await readCapped(u,2400000);buf=await decode(raw);if(buf)break}catch(e){}
+      try{const raw=await readCapped(u,LIGHT()?1700000:2400000);buf=await decode(raw);if(buf)break}catch(e){}
     }
     if(!buf)throw new Error('no audio');
     const rec=await analyzePCM(buf.getChannelData(0),buf.numberOfChannels>1?buf.getChannelData(1):null,buf.sampleRate);
@@ -209,7 +213,8 @@ let chain=Promise.resolve();
 function listenAhead(){
   try{ensureFx();
     if(!on('mixAI')&&!on('mixBeat')&&!on('mixFx'))return;
-    const list=[queue[idx],queue[idx+1],queue[idx+2],queue[idx+3]].filter(Boolean);
+    if(SAVEDATA())return;                                              /* the phone asked for "data saver": no background downloads at all */
+    const list=(LIGHT()?[queue[idx],queue[idx+1]]:[queue[idx],queue[idx+1],queue[idx+2],queue[idx+3]]).filter(Boolean);   /* phones: only this song and the next one */
     list.forEach(t=>{if(stale(t.id)&&!busy.has(t.id))chain=chain.then(()=>analyzeTrack(t)).then(()=>yieldUI())});
   }catch(e){}
 }
@@ -349,15 +354,16 @@ addEventListener('adj-pads',()=>{try{const alive=new Set(pads.map(p=>'pad:'+p.id
   pads.forEach(p=>{if(!FXP['pad:'+p.id])profilePad(p)})}catch(e){}});
 function ensureFx(){if(fxState||typeof AC==='undefined'||!AC)return;fxState=1;listenToEffects()}
 
-/* score every effect against this mix. ctx: {F, drop (s into fade or null), dE (incoming end energy - outgoing start energy), matched, gap(tempo gap 0..), eOut, eIn} */
+/* score every effect against this mix. ctx: {F, drop (s into fade or null), dE (incoming end energy - outgoing start energy), matched, gap(tempo gap 0..), eOut, eIn}
+   VARIETY RULE: every mix gets a different effect. The score only says which effects FIT; the choice among the fitting ones is a weighted random draw, and an effect
+   played recently is never drawn again until most of the others have had a turn. (Before, the best score won every time, so one effect played on every mix.) */
+const RECENT_MAX=8;
+function recentWindow(n){return Math.max(1,Math.min(RECENT_MAX,n-3))}
 function pickEffect(ctx){
   const alive=new Set(pads.map(p=>'pad:'+p.id));                      /* an effect you deleted is never played */
-  let list=Object.values(FXP).filter(x=>x&&x.kind&&(x.src!=='pad'||alive.has(x.id)));if(!list.length)return null;
-  const mine=list.filter(x=>x.src==='pad'&&x.pad&&x.pad.s==='file');   /* sounds you added yourself come first */
-  if(mine.length)list=mine;
+  const all=Object.values(FXP).filter(x=>x&&x.kind&&(x.src!=='pad'||alive.has(x.id)));if(!all.length)return null;
   const hasDrop=ctx.drop!=null&&ctx.drop>.25*ctx.F&&ctx.drop<=ctx.F+.8;
-  let best=null;
-  for(const x of list){
+  const scored=all.map(x=>{
     let s=0;const k=x.kind;
     if(hasDrop)s=k==='riser'?1:(k==='hit'?.75:(k==='sweep'?.4:(k==='voice'?.15:.1)));
     else if(ctx.dE<-.25)s=k==='down'?1:(k==='sweep'?.6:(k==='hit'?.12:.2));
@@ -367,12 +373,20 @@ function pickEffect(ctx){
     if(x.src==='pad'&&x.dur>ctx.F*.8)s-=.5;
     if(k==='voice'&&!ctx.matched)s-=.3;
     if(k==='hit'&&x.bright>.8)s-=.15;                                   /* hats alone are too small to be "the" effect */
-    const rp=recent.indexOf(x.id);if(rp>=0)s-=.5-rp*.08;
-    s+=Math.random()*.06;
-    if(!best||s>best.s)best={x,s};
-  }
-  if(mine.length)return best?best.x:null;                              /* your own sound plays on every mix, the DJ only chooses which one and where it lands */
-  return best?best.x:null;
+    if(x.src==='pad'&&x.pad&&x.pad.s==='file')s+=.3;                     /* sounds you added yourself are favoured, but no longer play on every single mix */
+    return{x,s};
+  });
+  /* never repeat what just played: the more effects there are, the longer the memory */
+  const win=recentWindow(scored.length),banned=new Set(recent.slice(0,win));
+  let pool=scored.filter(c=>!banned.has(c.x.id));
+  if(!pool.length)pool=scored.filter(c=>c.x.id!==recent[0]);
+  if(!pool.length)pool=scored;
+  /* weighted draw among the effects that fit (within .45 of the best fit); a worse fit still has a small chance, so the DJ does not become predictable */
+  const top=Math.max(...pool.map(c=>c.s));
+  const w=pool.map(c=>Math.exp((c.s-top)*3.5)+.02);
+  let r=Math.random()*w.reduce((a,b)=>a+b,0),pick=pool[pool.length-1];
+  for(let i=0;i<pool.length;i++){r-=w[i];if(r<=0){pick=pool[i];break}}
+  return pick.x;
 }
 
 /* play one effect so that its "hit" lands at tHit seconds from now (audio clock, exact even with the screen off). Returns false when nothing could be played. */
@@ -408,7 +422,7 @@ let kitN=Math.random()*KIT_ORDER.length|0;
 function fallbackEffect(F,tHit){
   try{
     const kit=window.vfxKit;if(!kit)return null;
-    const name=KIT_ORDER[kitN++%KIT_ORDER.length];if(!kit[name])return null;
+    let name=KIT_ORDER[kitN++%KIT_ORDER.length];for(let g=0;g<KIT_ORDER.length&&recent.slice(0,4).includes('kit:'+name);g++)name=KIT_ORDER[kitN++%KIT_ORDER.length];if(!kit[name])return null;
     AC.resume();
     const t0=AC.currentTime+.03,d=clamp(F*.8,1.5,10),g=AC.createGain();g.gain.value=.9*FXGAIN;g.connect(mg);
     kit[name](AC,g,t0+Math.max(0,tHit-d*.5),d);
@@ -493,9 +507,9 @@ function startMix(x){
       let played=false;
       if(fx){
         try{played=playEffect(fx,tHit,F)}catch(e){played=false}
-        if(played){recent.unshift(fx.id);recent.length=Math.min(recent.length,3);info.fx=fx}
+        if(played){recent.unshift(fx.id);recent.length=Math.min(recent.length,RECENT_MAX);info.fx=fx}
       }
-      if(!played){const nm=fallbackEffect(F,tHit);if(nm)info.fx={name:nm,id:'kit:'+nm}}
+      if(!played){const nm=fallbackEffect(F,tHit);if(nm){info.fx={name:nm,id:'kit:'+nm};recent.unshift('kit:'+nm);recent.length=Math.min(recent.length,RECENT_MAX)}}
     }catch(e){}
   }
   try{
