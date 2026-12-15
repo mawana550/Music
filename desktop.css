@@ -1,0 +1,151 @@
+/* desktop.css: the laptop / desktop layout. Loads last, so it only changes how things look on a big screen with a mouse.
+   Goals: nothing bulky or tilted, every button has a word on it, everything rarely used is under "More", and a first-time visitor can see what to do. */
+
+#startCta,#helpCard,.mtip,#hdrCount{display:none}
+
+@media (min-width:901px) and (pointer:fine){
+  :root{--fh:236px;--cw:150px}
+  @media (max-height:800px){:root{--fh:196px;--cw:124px}}
+
+  /* ---------- page frame ---------- */
+  #app{grid-template-columns:minmax(300px,24vw) minmax(0,1fr);gap:20px;padding:20px;max-width:1900px;margin:0 auto}
+  #main{gap:14px}
+
+  /* ---------- Up next: a flat, calm list ---------- */
+  #sidew{perspective:none}
+  #side,#side:hover{transform:none!important;border-radius:22px;padding:16px 12px 12px 16px;
+    background:rgba(18,9,22,.72);box-shadow:0 20px 50px -24px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.1)}
+  #side::before,#side::after{display:none!important}
+  #side .shead{display:flex;align-items:baseline;justify-content:space-between;flex:none;padding:0 6px 10px 2px;margin:0}
+  #side .shead h3{margin:0;font-size:17px;letter-spacing:0;text-transform:none;opacity:1;font-weight:700}
+  #side .shead .x{display:none}
+  #hdrCount{display:block;font-size:13px;opacity:.6}
+  #list{padding-right:4px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.25) transparent}
+  #list li{margin:2px 0;padding:8px 10px;gap:12px;border-radius:14px;background:transparent;box-shadow:none;transform:none!important;transition:background .15s}
+  #list li:hover{background:rgba(255,255,255,.09);transform:none!important}
+  #list li.on{background:linear-gradient(90deg,rgba(255,255,255,.17),rgba(255,255,255,.07));box-shadow:inset 3px 0 0 var(--c1)}
+  #list li img{width:56px;height:56px;border-radius:10px;box-shadow:none}
+  #list li span{font-size:15px;font-weight:600;line-height:1.3}
+  #list li{position:relative}
+  #list li .acts{position:absolute;right:6px;top:50%;transform:translateY(-50%);opacity:0;pointer-events:none;transition:opacity .15s;
+    padding:3px;border-radius:12px;background:rgba(40,24,48,.98);box-shadow:0 4px 14px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.14)}
+  #list li:hover .acts,#list li:focus-within .acts{opacity:1;pointer-events:auto}
+  #list li button{padding:7px 8px;border-radius:9px}
+  #list li button svg{width:18px;height:18px}
+
+  /* ---------- the stage ---------- */
+  #box .ring{inset:-2px;border-radius:28px;opacity:.9}
+  #box .halo{opacity:.55}
+  #poster{padding:64px 28px 64px}
+  #pcov{height:clamp(110px,50%,330px);width:auto;max-height:none;min-height:0;aspect-ratio:1}
+  #ptitle{font-size:clamp(20px,2.2vw,30px)}
+  #partist{font-size:clamp(13px,1.2vw,17px)}
+  .vchip{left:16px;top:16px;padding:9px 16px;font-size:14px;border:1px solid rgba(255,255,255,.2)}
+  .boxctl{top:16px;right:16px}
+  .boxctl button{padding:9px 15px;font-size:14px;border:1px solid rgba(255,255,255,.2)}
+  .lk-btn,#vVid{display:none!important}                          /* Artist lock lives under More; the picture / video switch is the Video button above */
+  #vhint{left:50%;right:auto;bottom:16px;transform:translateX(-50%);width:max-content;max-width:min(620px,86%);padding:9px 16px;border-radius:99px;
+    background:rgba(10,4,16,.72);border:1px solid rgba(255,255,255,.16);font-size:13px;text-shadow:none}
+
+  /* first visit: say what to do */
+  body.appidle #ptitle,body.appidle #partist,body.appidle .eq,body.appidle #vhint{display:none}
+  body.appidle #pcov{display:none}
+  body.appidle #poster{gap:14px}
+  body.appidle #startCta{display:inline-flex;align-items:center;gap:10px;padding:16px 34px;border:0;border-radius:99px;font-size:19px;font-weight:700;color:#fff;
+    background:linear-gradient(135deg,var(--c1),var(--c2));box-shadow:0 16px 40px -12px var(--c1);cursor:pointer}
+  body.appidle #startCta:hover{filter:brightness(1.12);transform:translateY(-1px)}
+  body.appidle #startCta svg{width:22px;height:22px}
+  body.appidle #helpCard{display:block;text-align:center;max-width:460px}
+  body.appidle #helpCard h2{margin:0 0 6px;font-size:28px;letter-spacing:-.02em}
+  body.appidle #helpCard p{margin:0 0 4px;opacity:.75;font-size:15px;line-height:1.5}
+  body.appidle #helpCard ol{list-style:none;margin:16px auto 0;padding:0;display:grid;gap:8px;text-align:left;width:max-content;max-width:100%}
+  body.appidle #helpCard li{display:flex;gap:12px;align-items:center;padding:0;font-size:15px;cursor:default;background:none}
+  body.appidle #helpCard li:hover{background:none}
+  body.appidle #helpCard li b{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:rgba(255,255,255,.16);font-size:13px;flex:none}
+
+  /* ---------- album cards: shorter, with clear Play / Up next buttons ---------- */
+  #fcap{height:auto;padding:4px 0 0;gap:12px}
+  #ftitle{font-size:15px;max-width:min(46%,520px)}
+  #fcap button{padding:8px 18px;font-size:14px;border:1px solid rgba(255,255,255,.22)}
+  #fcap #fplay{background:linear-gradient(135deg,var(--c1),var(--c2));border-color:transparent}
+
+  #dscOrb{--ob:clamp(80px,7vw,104px);left:clamp(14px,4%,90px)}
+  #dscOrb::after{content:"Discover music";position:absolute;left:50%;top:calc(100% + 12px);transform:translateX(-50%);white-space:nowrap;font-size:13px;font-weight:600;opacity:.85}
+
+  /* ---------- the player bar ---------- */
+  #dock,#dock:hover{transform:none!important;grid-template-columns:minmax(170px,1fr) minmax(260px,1.25fr) auto;gap:20px;padding:12px 20px;border-radius:24px;
+    background:rgba(18,9,22,.78);box-shadow:0 20px 50px -24px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.1)}
+  #art{width:60px;height:60px;border-radius:12px}
+  #now{font-size:15px}
+  #sub{font-size:13px}
+  .tr{gap:16px}
+  .tr .ib{width:44px;height:44px;background:rgba(255,255,255,.1)}
+  .tr .ib:hover{background:rgba(255,255,255,.22)}
+  #pp{width:58px;height:58px}
+  .pl2{margin-top:8px;font-size:13px}
+  .pl2 span{width:38px}
+  .bar{height:7px}
+
+  /* buttons with a word under the picture */
+  #dock #tools{flex-wrap:nowrap;gap:4px;align-items:center;justify-content:flex-end}
+  #dock #tools>*{display:none!important}
+  #dock #tools>#bLove,#dock #tools>#bSearch,#dock #tools>#bPads,#dock #tools>#bSet,#dock #tools>#vMore{display:inline-flex!important}
+  #dock #tools>#bMode{display:inline-flex!important}
+  #dock #tools .ib:not(#bMode){width:auto;min-width:66px;height:58px;border-radius:14px;padding:6px 8px;flex-direction:column;align-items:center;justify-content:center;gap:4px;background:transparent}
+  #dock #tools .ib:not(#bMode):hover{background:rgba(255,255,255,.12)}
+  #dock #tools .ib:not(#bMode) svg{width:22px;height:22px}
+  #dock #tools .ib[data-l]::after{content:attr(data-l);font-size:12px;font-weight:600;letter-spacing:.01em;opacity:.85;white-space:nowrap}
+  #dock #tools #bLove.on{background:linear-gradient(135deg,var(--c1),var(--c2))}
+  #dock #tools #bMode{height:44px;margin:0 6px;padding:0 14px 0 16px;border-radius:99px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2)}
+  #dock #tools #bMode::before{content:"Mode:";opacity:.6;font-weight:500;margin-right:6px}
+  #dock #tools #vMore{width:auto;background:rgba(255,255,255,.12);border-radius:14px}
+  #dock #tools #vMore svg{width:22px;height:22px}
+  body.moreopen #dock #tools #vMore{background:#fff;color:#2a0d12}
+  /* smaller laptop screens: tighter; very narrow windows keep the pictures only */
+  @media (max-width:1400px){
+    #app{grid-template-columns:minmax(270px,22vw) minmax(0,1fr)}
+    #dock{gap:14px;padding:12px 14px}
+    #dock #tools .ib:not(#bMode){min-width:58px}
+    #dock #tools #bMode::before{display:none}
+  }
+  @media (max-width:1180px){
+    #dock #tools .ib[data-l]::after{display:none}
+    #dock #tools .ib:not(#bMode){min-width:46px;height:46px;border-radius:50%}
+    #dock{grid-template-columns:minmax(140px,1fr) minmax(220px,1.2fr) auto}
+  }
+
+  /* ---------- More: a pop-up above the player ---------- */
+  #moreBack{display:block;position:fixed;inset:0;z-index:60;background:transparent;opacity:0;pointer-events:none}
+  body.moreopen #moreBack{pointer-events:auto;opacity:1}
+  #moreSheet{display:block;position:fixed;left:auto;right:28px;bottom:132px;z-index:61;width:min(600px,calc(100vw - 56px));max-height:calc(100vh - 170px);overflow:auto;
+    padding:14px 18px 18px;border-radius:24px;background:rgba(22,10,28,.98);border:1px solid rgba(255,255,255,.18);
+    box-shadow:0 30px 70px -10px rgba(0,0,0,.85),0 0 60px -20px var(--c1);
+    opacity:0;pointer-events:none;transform:translateY(14px) scale(.98);transform-origin:100% 100%;transition:opacity .18s,transform .22s cubic-bezier(.2,1,.3,1)}
+  body.moreopen #moreSheet{opacity:1;pointer-events:auto;transform:none}
+  #moreSheet .mgrab{display:none}
+  #moreSheet .mhead{display:flex;align-items:center;justify-content:space-between;font-size:18px;margin:0 2px 2px}
+  #moreSheet .mx{width:34px;height:34px;padding:0;border-radius:50%;font-size:22px;line-height:1;background:rgba(255,255,255,.12);border:0}
+  #moreSheet h4{margin:14px 2px 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.6;font-weight:600}
+  #moreSheet .mgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  #moreSheet .mtile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;min-height:84px;padding:12px 6px;border-radius:16px;color:#fff;
+    background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);font:inherit;font-size:13px;font-weight:600;line-height:1.2;text-align:center;cursor:pointer}
+  #moreSheet .mtile:hover{background:rgba(255,255,255,.17)}
+  #moreSheet .mtile.on{background:linear-gradient(135deg,var(--c1),var(--c2));border-color:transparent}
+  #moreSheet .mtile svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  #moreSheet .mtile .mtxt{font-size:18px;line-height:26px;height:26px}
+  #moreSheet .mtile small{display:block;font-size:11px;font-weight:500;opacity:.8;margin-top:-3px}
+  #moreSheet .mtip{display:block;margin:16px 2px 0;font-size:12px;opacity:.55;line-height:1.5}
+
+  @media (max-height:800px){#moreSheet .mtile{min-height:66px;gap:4px;padding:8px 4px}#moreSheet{bottom:118px;max-height:calc(100vh - 140px)}}
+
+  /* ---------- Settings, Search, Effects, My List: a drawer on the right ---------- */
+  .sheet{left:auto;right:20px;top:20px;bottom:20px;margin:0;max-width:none;width:min(520px,calc(100vw - 40px));max-height:none;border-radius:24px;padding:22px 22px 26px;
+    background:rgba(20,10,26,.97);box-shadow:0 30px 80px -10px rgba(0,0,0,.85),0 0 0 1px rgba(255,255,255,.14);transform:translateX(112%);transition:transform .32s cubic-bezier(.2,1,.3,1)}
+  .sheet.open{transform:none}
+  .sheet::before{display:none}
+  #shSet h3,#shFind h3,#shPads h3{font-size:13px}
+  .pads{gap:10px}.pads button{padding:18px 6px;font-size:14px}
+
+  /* the Artist lock line and other small print stay readable */
+  small{font-size:12.5px}
+}
