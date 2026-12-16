@@ -142,6 +142,42 @@ window.onYouTubeIframeAPIReady=()=>{
 };
 const _vs=[[-1,0],[-1,0]];
 const vol=(i,v)=>{const r=Math.round(v),n=Date.now(),s=_vs[i];if(s&&s[0]===r&&n-s[1]<400)return;if(s){s[0]=r;s[1]=n}try{P[i].setVolume(r)}catch(e){}};   /* same value again within 0.4 s: nothing to send */
+
+/* ---- crossfade helpers shared by app.js, decks.js, catalog.js and mixer.js ----
+   xfCurve(t,dir): equal-power gain (0..1) with a smoothstep time shape. The incoming song creeps in quietly while the outgoing one is still full,
+   the hand-over is quick in the middle, and the outgoing tail glides out. Both songs are loud together for the shortest possible time, which is
+   what makes two kicks "knock".
+   xfSweep(ctx,n,dir,F,delay,strong): the DJ filter work for one deck, scheduled on that deck's own audio clock (sample accurate).
+     outgoing: bass leaves first (low shelf), then the top is rolled off (low-pass) so hats and snares of the old song stop fighting the new one.
+     incoming: arrives without bass (low shelf + high-pass), the bass comes in only after the outgoing bass is gone (the swap).
+   n = {lo:lowshelf, hp:highpass, lp:lowpass}. */
+window.xfCurve=(t,dir)=>{t=Math.max(0,Math.min(1,t));const u=t*t*(3-2*t),a=u*Math.PI/2;return dir?Math.sin(a):Math.cos(a)};
+window.xfSweep=function(c,n,dir,F,delay,strong){
+  if(!c||!n||!n.lo||!n.hp||!n.lp)return false;
+  try{
+    const now=c.currentTime,t=now+Math.max(.005,delay||0),end=t+F+.05,top=Math.min(22000,c.sampleRate/2-50);
+    const dB=strong?-30:-26,hpFrom=strong?420:260,lpTo=strong?650:1600;
+    [n.lo.gain,n.hp.frequency,n.lp.frequency].forEach(p=>p.cancelScheduledValues(now));
+    if(!dir){                                                         /* outgoing */
+      n.hp.frequency.setValueAtTime(10,now);
+      n.lo.gain.setValueAtTime(0,t);n.lo.gain.setValueAtTime(0,t+F*.08);n.lo.gain.linearRampToValueAtTime(dB,t+F*.48);
+      n.lp.frequency.setValueAtTime(top,t);n.lp.frequency.setValueAtTime(top,t+F*.2);n.lp.frequency.exponentialRampToValueAtTime(lpTo,t+F*.95);
+      n.lo.gain.setValueAtTime(0,end);n.lp.frequency.setValueAtTime(top,end);
+    }else{                                                            /* incoming */
+      n.lp.frequency.setValueAtTime(top,now);
+      n.lo.gain.setValueAtTime(dB,now);n.lo.gain.setValueAtTime(dB,t+F*.5);n.lo.gain.linearRampToValueAtTime(0,t+F*.82);
+      n.hp.frequency.setValueAtTime(hpFrom,now);n.hp.frequency.setValueAtTime(hpFrom,t+F*.5);n.hp.frequency.exponentialRampToValueAtTime(10,t+F*.85);
+      n.hp.frequency.setValueAtTime(10,end);
+    }
+    return true;
+  }catch(e){return false}
+};
+window.xfSweepReset=function(c,n){
+  if(!c||!n||!n.lo)return;
+  try{const t=c.currentTime,top=Math.min(22000,c.sampleRate/2-50);
+    n.lo.gain.cancelScheduledValues(t);n.hp.frequency.cancelScheduledValues(t);n.lp.frequency.cancelScheduledValues(t);
+    n.lo.gain.setTargetAtTime(0,t,.04);n.hp.frequency.setTargetAtTime(10,t,.04);n.lp.frequency.setTargetAtTime(top,t,.04)}catch(e){}
+};
 const op=(i,v)=>{if(window.vfxOp&&window.vfxOp(i,v))return;$(i?'dB':'dA').style.opacity=v};
 const LITEQ=matchMedia('(pointer:coarse)').matches||innerWidth<=900;const thumb=id=>'https://i.ytimg.com/vi/'+id+(LITEQ?'/mqdefault.jpg':'/hqdefault.jpg');
 
@@ -269,13 +305,13 @@ function stepFade(){
   /* SOUND: one equal-power curve over the whole fade (old song glides down while the new one glides up, with no double easing).
      The 1.5 power makes it follow how loudness is heard, so neither song seems to jump in or drop out. */
   const SH=window.MIX_POW||1.5;
-  let ov=100*Math.pow(Math.cos(t*Math.PI/2),SH);
+  let ov=100*window.xfCurve(t,0);
   if(x.style==='stutter'){
     const pulses=Math.max(3,Math.round(x.f/.45)),ph=(t*pulses)%1,duty=.62-.3*t;
     if(ph>=duty)ov=0;else ov=Math.max(ov,12*(1-t));
   }
   vol(out,ov);
-  vol(inn,100*Math.pow(Math.sin(t*Math.PI/2),SH));
+  vol(inn,100*window.xfCurve(t,1));
   op(out,1-te);op(inn,te);
   if(t>=1){
     try{P[out].pauseVideo()}catch(e){}
