@@ -183,21 +183,26 @@ function hybrid(i) {
   ['loadVideoById', 'playVideo', 'pauseVideo', 'stopVideo', 'seekTo', 'getCurrentTime', 'getDuration', 'getPlayerState', 'setVolume', 'setPlaybackRate', 'getPlaybackRate', 'getVideoData']
     .forEach(k => { const f = p[k]; o[k] = typeof f === 'function' ? f.bind(p) : () => undefined; });
   let cat = false, vid = '', pend = 0, vol = 100, played = false, gate = 0, skipGate = false;
-  let src = null, gain = null, rampEnd = 0;
+  let src = null, gain = null, rampEnd = 0, fil = null;
   const wantGain = () => !volOK && gainOn();
   const ramping = () => performance.now() < rampEnd;
   function hook() {                                             /* called once a CORS-clean file has loaded */
     if (src || !wantGain() || el.crossOrigin !== 'anonymous') return;
     const c = gctx(); if (!c || c.state !== 'running') return;  /* a suspended context would make the song silent: stay on plain audio */
-    try { src = c.createMediaElementSource(el); gain = c.createGain(); gain.gain.value = Math.max(0, Math.min(1, vol / 100)); src.connect(gain); gain.connect(c.destination); el.volume = 1; }
-    catch (e) { src = gain = null; }
+    try { src = c.createMediaElementSource(el); gain = c.createGain(); gain.gain.value = Math.max(0, Math.min(1, vol / 100));
+      const lo = c.createBiquadFilter(), hp = c.createBiquadFilter(), lp = c.createBiquadFilter();   /* DJ filters (neutral until a mix moves them) */
+      lo.type = 'lowshelf'; lo.frequency.value = 180; lo.gain.value = 0;
+      hp.type = 'highpass'; hp.frequency.value = 10; hp.Q.value = 0.707;
+      lp.type = 'lowpass'; lp.frequency.value = Math.min(22000, c.sampleRate / 2 - 50); lp.Q.value = 0.707;
+      src.connect(gain); gain.connect(lo); lo.connect(hp); hp.connect(lp); lp.connect(c.destination); fil = { lo, hp, lp }; el.volume = 1; }
+    catch (e) { src = gain = fil = null; }
   }
   /* dir 0 = this deck fades out, 1 = fades in. dur seconds, starting delay seconds from now. */
   const ytRamp = p.__ramp;                                      /* the audio decks (decks.js) schedule their own fade: chain to it for songs that are not from the catalog */
   p.__ramp = function (dir, dur, delay) {
     if (!(gain && cat && XC)) return ytRamp ? ytRamp.call(p, dir, dur, delay) : false;
-    const n = 96, curve = new Float32Array(n), t = XC.currentTime + Math.max(0.005, delay || 0);
-    for (let k = 0; k < n; k++) { const u = k / (n - 1) * Math.PI / 2; curve[k] = Math.pow(dir ? Math.sin(u) : Math.cos(u), window.MIX_POW || 1.5); }
+    const n = 256, curve = new Float32Array(n), t = XC.currentTime + Math.max(0.005, delay || 0);
+    for (let k = 0; k < n; k++) curve[k] = window.xfCurve ? window.xfCurve(k / (n - 1), dir) : (dir ? Math.sin(k / (n - 1) * Math.PI / 2) : Math.cos(k / (n - 1) * Math.PI / 2));
     try {
       gain.gain.cancelScheduledValues(XC.currentTime);
       gain.gain.setValueAtTime(dir ? 0 : 1, XC.currentTime);
@@ -208,12 +213,16 @@ function hybrid(i) {
       return true;
     } catch (e) { return false; }
   };
+  const ytSweep = p.__sweep, ytSweepReset = p.__sweepReset;
+  p.__sweep = function (dir, F, delay, strong) { return (cat && fil && XC) ? window.xfSweep(XC, fil, dir, F, delay, strong) : (ytSweep ? ytSweep.call(p, dir, F, delay, strong) : false); };
+  p.__sweepReset = function () { if (cat && fil && XC) window.xfSweepReset(XC, fil); else if (ytSweepReset) ytSweepReset.call(p); };
   try { el.preservesPitch = el.webkitPreservesPitch = false; } catch (e) {}                 /* scratch / brake effects change the pitch, as they do on YouTube */
   /* a deck is heard only when it is the playing song or the one fading in: the one being prepared in the background stays silent */
   const sound = () => P[active] === p || !!(fd && P[fd.inn] === p);
   const clear = () => {
     cat = false; p.__cat = false; played = false; pend = 0; el.dataset.kind = ''; rampEnd = 0;
     if (gain) { try { gain.gain.cancelScheduledValues(XC.currentTime); gain.gain.setValueAtTime(1, XC.currentTime); } catch (e) {} }
+    if (fil) { try { window.xfSweepReset(XC, fil); } catch (e) {} }
     try { el.pause(); } catch (e) {}
     if (el.getAttribute('src')) { el.removeAttribute('src'); try { el.load(); } catch (e) {} }
     art(i, '');
