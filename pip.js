@@ -1,7 +1,8 @@
 /* pip.js: floating VIDEO Picture in Picture for Auto DJ, so the picture stays on screen while you use other apps.
  *
- *   What floats:   the song's music video (muted, because the sound keeps coming from the app's own decks), with the title, artist and a progress line on top.
- *                  Where there is no video (your own offline songs, a song the server cannot give a video for, the server asleep) the artwork floats instead.
+ *   What floats:   VIDEO mode: the song's music video (muted, because the sound keeps coming from the app's own decks), with the title, artist and a progress line on top.
+ *                  AUDIO mode: the poster, the same look as the app's audio picture (cover, soft colour glow, dots, title, artist and a moving sound wave).
+ *                  In video mode, where there is no video (your own offline songs, a song the server cannot give a video for, the server asleep) the poster floats instead.
  *   Phone / tablet / TV / any browser with video PiP (iPhone Safari, Android Chrome, desktop Chrome, Edge, Safari, TV browsers that support PiP):
  *                  the picture is painted on a canvas, played as a tiny video and put in the browser's floating window.
  *                  Its play/pause, next and previous buttons control the app (Media Session).
@@ -21,6 +22,7 @@ const touch=matchMedia('(pointer:coarse)').matches;
 const say2=(m,ms)=>{try{say(m,[],ms||4500)}catch(e){}};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const ID_RE=/^[\w-]{11}$/;
+const wantVideo=()=>{try{return !!vidOn}catch(e){return false}};          /* the app's Video / Audio switch */
 
 /* ---------------------------------------------------------------- the server that gives the video */
 function base(){
@@ -142,34 +144,83 @@ function drawVideo(s){                                                /* the mus
   g.fillStyle='rgba(255,255,255,.28)';g.fillRect(0,H-6,W,6);g.fillStyle='#f0a050';g.fillRect(0,H-6,Math.max(4,W*fr),6);
   if(s.paused){g.fillStyle='rgba(0,0,0,.45)';g.fillRect(0,0,W,H-130);g.fillStyle='#fff';g.font='700 40px '+FONT;g.fillText('❚❚',W/2-20,H/2-60)}
 }
-function drawArt(s){                                                  /* no video: artwork, title, artist, progress */
-  const grd=g.createLinearGradient(0,0,W,H);grd.addColorStop(0,'#2a1408');grd.addColorStop(1,'#0b0612');
-  g.fillStyle=grd;g.fillRect(0,0,W,H);
-  if(artOk){cover(art,0,0,W,H);g.fillStyle='rgba(8,4,14,.66)';g.fillRect(0,0,W,H)}
-  const a=210,ax=28,ay=34;
-  g.save();rr(ax,ay,a,a,18);g.clip();
-  if(artOk)cover(art,ax,ay,a,a);else{g.fillStyle='#3a2414';g.fillRect(ax,ay,a,a)}
-  g.restore();
-  const tx=ax+a+28,tw=W-tx-26;
-  g.fillStyle='#fff';g.font='700 30px '+FONT;g.textBaseline='top';
-  const lines=wrap(s.title,tw,3);lines.forEach((l,i)=>g.fillText(l,tx,ay+6+i*38));
-  g.fillStyle='rgba(255,255,255,.7)';g.font='500 22px '+FONT;
-  const al=wrap(s.artist,tw,1);if(al[0])g.fillText(al[0],tx,ay+6+lines.length*38+10);
-  if(s.paused){g.fillStyle='#f0a050';g.font='700 22px '+FONT;g.fillText('❚❚  Paused',tx,ay+a-26)}
-  const by=H-58,bx=28,bw=W-56,fr=s.d>0?Math.min(1,s.c/s.d):0;
-  g.fillStyle='rgba(255,255,255,.22)';rr(bx,by,bw,8,4);g.fill();
-  g.fillStyle='#f0a050';rr(bx,by,Math.max(8,bw*fr),8,4);g.fill();
-  g.fillStyle='rgba(255,255,255,.75)';g.font='500 18px '+FONT;
-  g.fillText(fmt(s.c),bx,by+16);const e=fmt(s.d);g.fillText(e,bx+bw-g.measureText(e).width,by+16);
+/* the poster: the same look as the app's audio picture. A soft wash of the cover's colours, dotted glow, the cover, title, artist and a moving sound wave */
+let blurCv=null,blurFor='',dotsCv=null,hueAt=0,hueV=12;
+const hueNow=()=>{const n=Date.now();if(n-hueAt>600){hueAt=n;try{const h=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--h'));if(isFinite(h))hueV=h}catch(e){}}return hueV};
+function makeDots(){
+  const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');
+  const cx=W/2,cy=H*.4,R=H*.95;
+  for(let py=8;py<H;py+=14)for(let px=8;px<W;px+=14){
+    const d=Math.hypot(px-cx,(py-cy)*1.15)/R;if(d>=1)continue;
+    x.fillStyle='rgba(255,255,255,'+(Math.pow(1-d,1.6)*.55).toFixed(3)+')';x.beginPath();x.arc(px,py,1.3,0,6.2832);x.fill();
+  }
+  return c;
 }
+function makeBlur(){                                                  /* a tiny copy of the cover, stretched up: a soft wash of its colours (no canvas filter needed, so it works on iPhone) */
+  const c=blurCv||(blurCv=document.createElement('canvas'));c.width=32;c.height=18;const x=c.getContext('2d');
+  const lb=Math.abs(art.naturalWidth/art.naturalHeight-4/3)<.05;
+  x.drawImage(art,0,lb?art.naturalHeight*.125:0,art.naturalWidth,lb?art.naturalHeight*.75:art.naturalHeight,0,0,32,18);
+}
+function waveLine(t,amp,cy,width){
+  const h=hueNow(),gr=g.createLinearGradient(0,0,W,0);
+  gr.addColorStop(0,'hsla('+(h+230)+',95%,68%,0)');gr.addColorStop(.18,'hsla('+(h+230)+',95%,70%,.9)');gr.addColorStop(.38,'rgba(255,255,255,.98)');
+  gr.addColorStop(.52,'hsla('+(h+55)+',95%,68%,.98)');gr.addColorStop(.68,'rgba(255,255,255,.98)');gr.addColorStop(.86,'hsla('+(h+150)+',90%,68%,.9)');gr.addColorStop(1,'hsla('+(h+150)+',90%,68%,0)');
+  g.globalCompositeOperation='lighter';g.lineCap='round';g.lineJoin='round';g.strokeStyle=gr;
+  [[1.6,1.15,1,3.4,1],[2.4,-.8,.72,2.2,.75],[3.3,1.7,.5,1.6,.55]].forEach(([cyc,sp,k,lw,al],n)=>{
+    g.beginPath();
+    for(let i=0;i<=80;i++){
+      const u=i/80,env=Math.pow(Math.sin(Math.PI*u),2);
+      const y=cy+Math.sin(u*Math.PI*2*cyc+t*sp*2.2+n)*width*amp*k*env+Math.sin(u*Math.PI*2*cyc*2.3-t*sp*1.3)*width*.24*amp*k*env;
+      i?g.lineTo(u*W,y):g.moveTo(0,y);
+    }
+    g.globalAlpha=al;g.lineWidth=lw;g.shadowColor='hsla('+(h+55)+',95%,65%,.9)';g.shadowBlur=n===0?10:0;g.stroke();
+  });
+  g.globalAlpha=1;g.shadowBlur=0;g.globalCompositeOperation='source-over';
+}
+function drawArt(s){
+  const h=hueNow(),t=Date.now()/1000;
+  g.fillStyle='#14080c';g.fillRect(0,0,W,H);
+  if(artOk){
+    if(blurFor!==artId){makeBlur();blurFor=artId}
+    g.imageSmoothingEnabled=true;try{g.imageSmoothingQuality='high'}catch(e){}
+    g.drawImage(blurCv,0,0,32,18,-40,-40,W+80,H+80);
+    g.fillStyle='rgba(0,0,0,.16)';g.fillRect(0,0,W,H);
+  }else{const grd=g.createLinearGradient(0,0,W,H);grd.addColorStop(0,'hsl('+h+',70%,28%)');grd.addColorStop(1,'#0b0612');g.fillStyle=grd;g.fillRect(0,0,W,H)}
+  const rg=g.createRadialGradient(W/2,H*.4,10,W/2,H*.4,W*.62);rg.addColorStop(0,'hsla('+h+',95%,62%,.38)');rg.addColorStop(1,'hsla('+(h+55)+',90%,50%,0)');
+  g.fillStyle=rg;g.fillRect(0,0,W,H);
+  if(!dotsCv)dotsCv=makeDots();
+  g.drawImage(dotsCv,0,0);
+  const gl=g.createLinearGradient(0,0,W,H);gl.addColorStop(0,'rgba(255,255,255,.16)');gl.addColorStop(.34,'rgba(255,255,255,0)');gl.addColorStop(.72,'rgba(255,255,255,0)');gl.addColorStop(1,'rgba(255,255,255,.07)');
+  g.fillStyle=gl;g.fillRect(0,0,W,H);
+  /* the cover */
+  const a=176,ax=(W-a)/2,ay=20+Math.sin(t*1.1)*3;
+  g.save();g.shadowColor='rgba(0,0,0,.5)';g.shadowBlur=26;g.shadowOffsetY=12;rr(ax,ay,a,a,22);g.fillStyle='#2a1a1a';g.fill();g.restore();
+  g.save();rr(ax,ay,a,a,22);g.clip();if(artOk)cover(art,ax,ay,a,a);g.restore();
+  g.strokeStyle='rgba(255,255,255,.42)';g.lineWidth=1.5;rr(ax,ay,a,a,22);g.stroke();
+  /* title and artist */
+  g.textAlign='center';g.textBaseline='top';
+  g.fillStyle='#fff';g.font='700 27px '+FONT;g.shadowColor='rgba(0,0,0,.5)';g.shadowBlur=12;
+  const tl=wrap(s.title,W-70,1);g.fillText(tl[0]||'',W/2,ay+a+12);g.shadowBlur=0;
+  g.fillStyle='rgba(255,255,255,.82)';g.font='500 16px '+FONT;
+  const al=wrap(s.artist,W-70,1);if(al[0])g.fillText(al[0],W/2,ay+a+46);
+  g.textAlign='start';
+  /* the sound wave (it flattens while the music is paused) */
+  const beat=Math.pow(Math.abs(Math.sin(t*Math.PI*1.9)),4)*.3,swell=.5+.5*Math.sin(t*.9)*Math.sin(t*.37+1.3);
+  waveLine(t,s.paused?.04:.2+.45*swell+beat,H-44,30);
+  const fr=s.d>0?Math.min(1,s.c/s.d):0;
+  g.fillStyle='rgba(255,255,255,.22)';g.fillRect(0,H-4,W,4);g.fillStyle='rgba(255,255,255,.85)';g.fillRect(0,H-4,Math.max(3,W*fr),4);
+}
+function dropReal(){rvSeq++;rvOk=false;rvFor='';rvId='';try{rv.pause();rv.removeAttribute('src');rv.load()}catch(e){}}
 function draw(){
-  const s=now();
+  const s=now(),vm=wantVideo();
   if(s.t){
     loadArt(s.t.id);
-    if(isOpen()&&!embedOn&&rvFor!==s.t.id)loadReal(s.t);                        /* a new song: fetch its video */
-    const t=Date.now();if(t-lastSync>400){lastSync=t;syncVideo(s)}
+    if(vm){
+      if(isOpen()&&!embedOn&&rvFor!==s.t.id)loadReal(s.t);              /* a new song: fetch its video */
+      const t=Date.now();if(t-lastSync>400){lastSync=t;syncVideo(s)}
+    }else if(rvFor)dropReal();                                         /* Audio mode: no video is fetched, the poster floats */
   }
-  if(rvOk&&rv.readyState>=2&&rv.videoWidth)drawVideo(s);else drawArt(s);
+  if(vm&&rvOk&&rv.readyState>=2&&rv.videoWidth)drawVideo(s);else drawArt(s);
   /* a 2 px dot that flips every frame: guarantees the video keeps getting new frames, so the floating window never freezes */
   g.fillStyle=(tick++&1)?'#fff':'#000';g.fillRect(W-3,H-3,3,3);
 }
@@ -179,7 +230,7 @@ function ensureVideo(){
   vid=document.createElement('video');
   vid.muted=true;vid.playsInline=true;vid.setAttribute('playsinline','');vid.setAttribute('webkit-playsinline','');
   vid.disablePictureInPicture=false;
-  vid.style.cssText='position:fixed;right:0;bottom:0;width:2px;height:2px;opacity:.01;pointer-events:none';
+  vid.style.cssText='position:fixed;right:0;bottom:0;width:160px;height:90px;opacity:.01;pointer-events:none;z-index:-1';   /* not tiny: iPhone refuses to float a video that is only a few pixels big */
   document.body.appendChild(vid);
   draw();
   vid.srcObject=cv.captureStream(FPS);
@@ -210,15 +261,26 @@ function mediaKeys(){
   set('previoustrack',()=>{try{prevSong()}catch(e){}});
 }
 
+/* iPhone only lets a page start Picture in Picture inside the tap itself, so everything is prepared BEFORE the tap (see prewarm) and the request is made
+   straight away, with nothing awaited first. */
+function prewarm(){
+  try{
+    if(typeof cv.captureStream!=='function')return;
+    const v=ensureVideo();
+    let n=0;const iv=setInterval(()=>{draw();if(++n>6)clearInterval(iv)},120);      /* a few frames, so the little video has a picture */
+    const p=v.play();if(p&&p.catch)p.catch(()=>{});
+  }catch(e){}
+}
+['touchend','pointerdown','click'].forEach(ev=>document.addEventListener(ev,function once(){document.removeEventListener(ev,once,true);setTimeout(prewarm,0)},{capture:true,passive:true}));
+
 async function openVideoPip(){
   const v=ensureVideo();
   if(typeof cv.captureStream!=='function')throw new Error('This browser cannot make the floating player.');
   mediaKeys();
-  draw();
-  await v.play();
-  startLoop();
-  const p=now();if(p.t)loadReal(p.t);
+  startLoop();draw();
+  const pl=v.play();if(pl&&pl.catch)pl.catch(()=>{});                  /* not awaited: waiting here would lose the tap */
   try{
+    if(IOS&&v.webkitSupportsPresentationMode&&v.webkitSupportsPresentationMode('picture-in-picture')){v.webkitSetPresentationMode('picture-in-picture');return}
     if(document.pictureInPictureEnabled&&v.requestPictureInPicture){await v.requestPictureInPicture();return}
     if(v.webkitSupportsPresentationMode&&v.webkitSupportsPresentationMode('picture-in-picture')){v.webkitSetPresentationMode('picture-in-picture');return}
   }catch(e){stopLoop();throw e}
@@ -263,8 +325,9 @@ async function openDocPip(){
     const pp=d.getElementById('pp');if(pp)pp.textContent=paused?'▶':'⏸';
     const s=now();
     const tt=d.getElementById('tt'),ta=d.getElementById('ta');if(tt)tt.textContent=s.title;if(ta)ta.textContent=s.artist;
-    const id=s.t&&ID_RE.test(s.t.id||'')?((window.vidAlias&&window.vidAlias[s.t.id])||s.t.id):'';
-    if(!id){fr.style.display='none';curId='';return}
+    const id=wantVideo()&&s.t&&ID_RE.test(s.t.id||'')?((window.vidAlias&&window.vidAlias[s.t.id])||s.t.id):'';
+    const strip=d.querySelector('.t');if(strip)strip.style.display=id?'block':'none';
+    if(!id){if(curId){fr.src='about:blank';curId=''}fr.style.display='none';return}      /* Audio mode (or no video): the poster picture shows */
     if(id!==curId){
       curId=id;curT=null;sentPause=null;fr.style.display='block';
       fr.src='https://www.youtube.com/embed/'+id+'?autoplay=1&mute=1&controls=0&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3&disablekb=1&fs=0&enablejsapi=1&start='+Math.floor(s.c)+'&origin='+encodeURIComponent(location.origin);
@@ -289,7 +352,7 @@ async function toggle(){
     await openVideoPip();
     if(IOS)say2('Now swipe up to go Home: the video keeps floating.',5000);
   }catch(e){
-    say2((e&&e.message&&!/^NotAllowed|^Invalid/.test(e.name||''))?e.message:'The floating player could not open. Tap the PiP button again.',6000);
+    say2((e&&e.message&&!/^NotAllowed|^Invalid/.test(e.name||''))?e.message:'The floating player could not open ('+((e&&e.name)||'error')+'). Tap the PiP button again.',6000);
   }
 }
 function addButton(){
