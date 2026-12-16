@@ -416,6 +416,23 @@ function playEffect(x,tHit,F){
   }finally{OUT=null}
   return true;
 }
+/* MASK BED: a soft filtered-noise swell under the whole overlap. Where two songs overlap, any tiny beat flam is heard as a "knock"; a rising noise sweep that
+   peaks in the middle of the fade (where both songs are loudest together) fills that gap so the ear follows the sweep, not the clash. It is always quiet and
+   it is louder when the beats could not be matched. */
+function maskBed(F,strong){
+  try{
+    if(!AC||!mg)return false;
+    const t=AC.currentTime+.03,d=Math.max(1.5,F*.92),st=t+F*.04,n=AC.sampleRate*(d+.3)|0,buf=AC.createBuffer(1,n,AC.sampleRate),ch=buf.getChannelData(0);
+    for(let i=0;i<n;i++)ch[i]=Math.random()*2-1;
+    const s=AC.createBufferSource();s.buffer=buf;
+    const bp=AC.createBiquadFilter();bp.type='bandpass';bp.Q.value=.8;
+    bp.frequency.setValueAtTime(450,st);bp.frequency.exponentialRampToValueAtTime(5200,st+d);
+    const g=AC.createGain(),pk=strong?.2:.1;
+    g.gain.setValueAtTime(.0001,st);g.gain.exponentialRampToValueAtTime(pk,st+d*.5);g.gain.exponentialRampToValueAtTime(.0001,st+d);
+    s.connect(bp);bp.connect(g);g.connect(mg);s.start(st);s.stop(st+d+.2);
+    return true;
+  }catch(e){return false}
+}
 /* a mix is never silent: when the DJ finds nothing that fits (or a sound cannot play) one of the built-in transition sounds plays instead */
 const KIT_ORDER=['whoosh','swell','soft','cube','sparkle','flip','glass','warp','grid','drain','boom','strobe'];
 let kitN=Math.random()*KIT_ORDER.length|0;
@@ -439,7 +456,7 @@ function endMix(x){
   try{clearInterval(x.__lock)}catch(e){}
   [x.out,x.inn].forEach(i=>{const p=P[i],el=elOf(p);
     try{if(el&&x.__pp&&x.__pp[i]!=null){el.preservesPitch=el.webkitPreservesPitch=x.__pp[i]}}catch(e){}
-    try{const lo=loOf(p);if(lo){lo.gain.cancelScheduledValues(AC.currentTime);lo.gain.setTargetAtTime(0,AC.currentTime,.05)}}catch(e){}});
+    try{p.__sweepReset&&p.__sweepReset()}catch(e){}});
   try{P[x.inn].setPlaybackRate(1)}catch(e){}
 }
 function startMix(x){
@@ -462,36 +479,35 @@ function startMix(x){
     try{pIn.setPlaybackRate(rate)}catch(e){}
     info.sync=true;
   }
-  /* bass swap */
-  try{
-    const lo=loOf(pOut),li=loOf(pIn),t=AC.currentTime+.02,F=x.f;
-    if(beatOn&&lo&&li){
-      lo.gain.cancelScheduledValues(t);li.gain.cancelScheduledValues(t);
-      lo.gain.setValueAtTime(0,t);lo.gain.linearRampToValueAtTime(-22,t+F*.5);
-      li.gain.setValueAtTime(-22,t);li.gain.setValueAtTime(-22,t+F*.5);li.gain.linearRampToValueAtTime(0,t+F*.75);
-    }
-  }catch(e){}
+  /* DJ filters: the outgoing bass leaves BEFORE the incoming bass arrives (no two kicks at once), the outgoing top end is rolled off, the incoming
+     song comes in without bass. With no usable beat match the filters work harder, because then the beats cannot line up and must be kept apart by frequency. */
+  const strong=!(info.sync);
+  try{if(beatOn){const a=pOut.__sweep&&pOut.__sweep(0,x.f,0,strong),b=pIn.__sweep&&pIn.__sweep(1,x.f,0,strong);info.sweep=!!(a||b)}}catch(e){}
   /* keep the beats locked while fading, then return the incoming song to its own speed */
-  const t0=performance.now();
+  const t0=performance.now();let seeks=0,lastSeek=0;
   if(beatOn)x.__lock=setInterval(()=>{
     try{
       if(fd!==x){endMix(x);return}
-      const u=(performance.now()-t0)/(x.f*1000);
+      const now=performance.now(),u=(now-t0)/(x.f*1000);
       if(u>=1){endMix(x);return}
-      if(info.sync){
-        const co=pOut.getCurrentTime()||0,ci=pIn.getCurrentTime()||0;
-        const e=wrap(((ci-ri.a)/Bi)-((co-ro.a)/Bo));
-        let r=rate;
-        if(u>.55){const q=clamp((u-.55)/.45,0,1),s=q*q*(3-2*q);r=rate+(1-rate)*s}
-        else r=rate*(1-clamp(e*.08,-.03,.03));
-        pIn.setPlaybackRate(r);
-      }
+      if(!info.sync)return;
+      const eI=elOf(pIn);
+      if(pIn.getPlayerState()!==1||(eI&&(eI.seeking||eI.readyState<3)))return;     /* the incoming song is not really playing yet: nothing to measure */
+      const co=pOut.getCurrentTime()||0,ci=pIn.getCurrentTime()||0;
+      const e=wrap(((ci-ri.a)/Bi)-((co-ro.a)/Bo)),errS=e*Bi;                        /* beats apart, and the same in seconds */
+      /* the deck started a little late (buffering): jump it onto the beat once or twice while it is still almost silent, instead of slowly drifting into place */
+      if(u<.4&&Math.abs(errS)>.03&&seeks<3&&now-lastSeek>1400&&ci-errS>=0){seeks++;lastSeek=now;try{pIn.seekTo(ci-errS,true)}catch(er){}return}
+      let r=rate;
+      if(u>.6){const q=clamp((u-.6)/.4,0,1),s2=q*q*(3-2*q);r=rate+(1-rate)*s2}   /* the old song is nearly gone: the new one returns to its own speed */
+      else if(Math.abs(errS)>.008)r=rate*(1-clamp(e*.12,-.04,.04));
+      pIn.setPlaybackRate(r);
     }catch(er){}
-  },250);
+  },100);
   /* the effect */
   if(on('mixFx')){
     try{pads.forEach(p=>{if(!FXP['pad:'+p.id])profilePad(p)})}catch(e){}
     x.sfxDone=1;                                                    /* the DJ now decides the effect: no random transition sound on top */
+    try{info.mask=maskBed(x.f,!info.sync)}catch(e){}
     try{
       const F=x.f,cI=pIn.getCurrentTime()||0;
       let drop=null;if(ri&&ri.main>cI+.3)drop=(ri.main-cI)/rate;
