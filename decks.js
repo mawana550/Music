@@ -115,11 +115,12 @@ function wire(pl){
   if(pl._gain||!waWanted())return;
   const c=ctxReady();if(!c||c.state!=='running')return;    /* a suspended context would make the deck silent: stay on plain audio until it runs */
   try{
-    const s=c.createMediaElementSource(pl.el),g=c.createGain(),lo=c.createBiquadFilter();
+    const s=c.createMediaElementSource(pl.el),g=c.createGain(),lo=c.createBiquadFilter(),hp=c.createBiquadFilter(),lp=c.createBiquadFilter();
     g.gain.value=Math.max(0,Math.min(1,pl._vol/100));
     lo.type='lowshelf';lo.frequency.value=180;lo.gain.value=0;   /* bass swap during a mix (mixer.js moves this gain; 0 dB = no change) */
-    s.connect(g);g.connect(lo);lo.connect(eqF[0]);          /* straight into the EQ so the "effects volume" slider does not scale the music */
-    pl.el.volume=1;pl._src=s;pl._gain=g;pl._lo=lo;pl._ctx=c;
+    hp.type='highpass';hp.frequency.value=10;hp.Q.value=.707;lp.type='lowpass';lp.frequency.value=Math.min(22000,c.sampleRate/2-50);lp.Q.value=.707;   /* DJ filters: neutral until a mix moves them */
+    s.connect(g);g.connect(lo);lo.connect(hp);hp.connect(lp);lp.connect(eqF[0]);          /* straight into the EQ so the "effects volume" slider does not scale the music */
+    pl.el.volume=1;pl._src=s;pl._gain=g;pl._lo=lo;pl._hp=hp;pl._lp=lp;pl._ctx=c;
   }catch(e){pl._gain=null}
 }
 function keepAlive(){                                       /* iOS suspends the context on calls / lock: wake it when audio plays */
@@ -181,7 +182,7 @@ class StreamPlayer{
     const el=this.el;
     if(!/^[\w-]{11}$/.test(id||'')){this._err=1;try{this.ev.onError&&this.ev.onError({data:2,target:this})}catch(e){}return}
     this._vid=id;this._err=0;this._tries=0;this._started=false;this._cued=!play;this._start=+start||0;this._last=-2;
-    if(this._gain&&this._ctx){try{this._gain.gain.cancelScheduledValues(this._ctx.currentTime)}catch(e){}this._rampEnd=0}
+    if(this._gain&&this._ctx){try{this._gain.gain.cancelScheduledValues(this._ctx.currentTime)}catch(e){}this._rampEnd=0;this.__sweepReset()}
     el.src=streamUrl(id);
     try{this._art.style.backgroundImage='url(https://i.ytimg.com/vi/'+id+'/hqdefault.jpg)'}catch(e){}
     wire(this);
@@ -230,11 +231,13 @@ class StreamPlayer{
   getPlaybackQuality(){return'default'}
   getIframe(){return this.stage}
   destroy(){this.pauseVideo()}
+  __sweep(dir,F,delay,strong){return this._lo?window.xfSweep(this._ctx,{lo:this._lo,hp:this._hp,lp:this._lp},dir,F,delay,strong):false}
+  __sweepReset(){if(this._lo)window.xfSweepReset(this._ctx,{lo:this._lo,hp:this._hp,lp:this._lp})}
   /* sample-accurate equal-power crossfade, called by app.js when a mix starts (dir 0 = this deck goes down, 1 = comes up) */
   __ramp(dir,dur,delay){
     if(!this._gain||!this._ctx)return false;
-    const c=this._ctx,n=96,curve=new Float32Array(n),t=c.currentTime+Math.max(.005,delay||0),d=Math.max(.1,dur);
-    for(let k=0;k<n;k++){const u=k/(n-1)*Math.PI/2;curve[k]=Math.pow(dir?Math.sin(u):Math.cos(u),window.MIX_POW||1.5)}
+    const c=this._ctx,n=256,curve=new Float32Array(n),t=c.currentTime+Math.max(.005,delay||0),d=Math.max(.1,dur);
+    for(let k=0;k<n;k++)curve[k]=window.xfCurve?window.xfCurve(k/(n-1),dir):(dir?Math.sin(k/(n-1)*Math.PI/2):Math.cos(k/(n-1)*Math.PI/2))
     try{
       const g=this._gain.gain;g.cancelScheduledValues(c.currentTime);
       g.setValueAtTime(dir?0:1,c.currentTime);g.setValueAtTime(dir?0:1,t);g.setValueCurveAtTime(curve,t,d);g.setValueAtTime(dir?1:0,t+d+.001);
