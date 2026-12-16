@@ -56,6 +56,7 @@ rv.style.cssText='position:fixed;right:4px;bottom:0;width:2px;height:2px;opacity
 document.body.appendChild(rv);
 let rvSeq=0,rvFor='',rvId='',rvOk=false,rvOff=0,rvTold=false,rvTries={},selfPause=0;
 let wanted=false;                                                      /* the floating window is open (or opening) */
+let embedOn=false;                                                     /* laptop window: YouTube's own embedded player shows the video, so the server video is not needed */
 const isOpen=()=>wanted;
 
 async function loadReal(t){
@@ -165,7 +166,7 @@ function draw(){
   const s=now();
   if(s.t){
     loadArt(s.t.id);
-    if(isOpen()&&rvFor!==s.t.id)loadReal(s.t);                        /* a new song: fetch its video */
+    if(isOpen()&&!embedOn&&rvFor!==s.t.id)loadReal(s.t);                        /* a new song: fetch its video */
     const t=Date.now();if(t-lastSync>400){lastSync=t;syncVideo(s)}
   }
   if(rvOk&&rv.readyState>=2&&rv.videoWidth)drawVideo(s);else drawArt(s);
@@ -238,27 +239,51 @@ async function openDocPip(){
   mediaKeys();
   d.head.innerHTML='<meta name="viewport" content="width=device-width,initial-scale=1"><style>'+
    '*{box-sizing:border-box}html,body{margin:0;height:100%;background:#000;overflow:hidden;font:14px '+FONT+'}'+
-   'video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}'+
+   'video,iframe{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;border:0}iframe{pointer-events:none}'+
+   '.t{position:absolute;left:0;right:0;bottom:0;padding:26px 14px 10px;background:linear-gradient(transparent,rgba(0,0,0,.78));color:#fff;pointer-events:none}.t b{display:block;font-size:14px}.t span{font-size:12px;opacity:.75}'+
    '.c{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;align-items:center;justify-content:center;gap:16px;opacity:0;transition:opacity .2s;background:linear-gradient(rgba(0,0,0,.35),rgba(0,0,0,.35))}'+
    'body:hover .c,.c:focus-within{opacity:1}'+
    'button{width:48px;height:48px;border-radius:50%;border:0;background:rgba(255,255,255,.18);color:#fff;font-size:20px;cursor:pointer;backdrop-filter:blur(6px)}button.p{width:58px;height:58px;background:#f0a050;color:#201008;font-size:24px}button:hover{filter:brightness(1.15)}</style>';
-  d.body.innerHTML='<video id="v" muted autoplay playsinline></video><div class="c"><button id="pv" title="Previous">⏮</button><button class="p" id="pp" title="Play / pause">⏸</button><button id="nx" title="Next">⏭</button></div>';
+  d.body.innerHTML='<video id="v" muted autoplay playsinline></video><iframe id="yf" allow="autoplay; encrypted-media; picture-in-picture" style="display:none"></iframe><div class="t"><b id="tt"></b><span id="ta"></span></div><div class="c"><button id="pv" title="Previous">⏮</button><button class="p" id="pp" title="Play / pause">⏸</button><button id="nx" title="Next">⏭</button></div>';
   const v=d.getElementById('v');v.muted=true;v.srcObject=cv.captureStream(FPS);v.play().catch(()=>{});
   d.getElementById('pv').onclick=()=>{try{prevSong()}catch(e){}};
   d.getElementById('pp').onclick=()=>{try{togglePause()}catch(e){}};
   d.getElementById('nx').onclick=()=>{try{nextSong()}catch(e){}};
-  const upd=()=>{const pp=d.getElementById('pp');if(pp)pp.textContent=paused?'▶':'⏸'};
+  /* the real music video: YouTube's own embedded player, muted (the sound keeps coming from the app), kept on the same second as the music.
+     Songs with no video (your own offline songs) keep the artwork picture. */
+  const fr=d.getElementById('yf');embedOn=true;
+  let curId='',curT=null,sentPause=null,lastSeek=0;
+  const cmd=(f,a)=>{try{fr.contentWindow.postMessage(JSON.stringify({event:'command',func:f,args:a||[]}),'*')}catch(e){}};
+  fr.addEventListener('load',()=>{try{fr.contentWindow.postMessage(JSON.stringify({event:'listening',id:1,channel:'widget'}),'*')}catch(e){}});
+  w.addEventListener('message',ev=>{                                   /* the player reports where it is, so a drift can be corrected */
+    if(ev.source!==fr.contentWindow)return;
+    try{const m=typeof ev.data==='string'?JSON.parse(ev.data):ev.data;if(m&&m.info&&typeof m.info.currentTime==='number')curT=m.info.currentTime}catch(e){}
+  });
+  const upd=()=>{
+    const pp=d.getElementById('pp');if(pp)pp.textContent=paused?'▶':'⏸';
+    const s=now();
+    const tt=d.getElementById('tt'),ta=d.getElementById('ta');if(tt)tt.textContent=s.title;if(ta)ta.textContent=s.artist;
+    const id=s.t&&ID_RE.test(s.t.id||'')?((window.vidAlias&&window.vidAlias[s.t.id])||s.t.id):'';
+    if(!id){fr.style.display='none';curId='';return}
+    if(id!==curId){
+      curId=id;curT=null;sentPause=null;fr.style.display='block';
+      fr.src='https://www.youtube.com/embed/'+id+'?autoplay=1&mute=1&controls=0&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3&disablekb=1&fs=0&enablejsapi=1&start='+Math.floor(s.c)+'&origin='+encodeURIComponent(location.origin);
+      return;
+    }
+    if(sentPause!==s.paused){sentPause=s.paused;cmd(s.paused?'pauseVideo':'playVideo')}
+    const nowMs=Date.now();
+    if(!s.paused&&curT!=null&&Math.abs(curT-s.c)>1.5&&nowMs-lastSeek>2500){lastSeek=nowMs;cmd('seekTo',[s.c,true])}
+  };
   upd();docTimer=setInterval(upd,400);
   draw();startLoop();
-  const p=now();if(p.t)loadReal(p.t);
-  w.addEventListener('pagehide',()=>{clearInterval(docTimer);docWin=null;if(!inVideoPip())stopLoop()});
+  w.addEventListener('pagehide',()=>{clearInterval(docTimer);docWin=null;embedOn=false;if(!inVideoPip())stopLoop()});
 }
 
 /* ---------------------------------------------------------------- the button */
 async function toggle(){
   try{
     if(!(typeof running!=='undefined'&&running)&&!(typeof queue!=='undefined'&&queue.length))return say2('Start some music first, then open the floating player.');
-    if(docWin){docWin.close();docWin=null;stopLoop();return}
+    if(docWin){docWin.close();docWin=null;embedOn=false;stopLoop();return}
     if(inVideoPip())return closeVideoPip();
     if(!touch&&'documentPictureInPicture' in window){try{return await openDocPip()}catch(e){/* fall through to the video window */}}
     await openVideoPip();
@@ -276,5 +301,17 @@ function addButton(){
   b.onclick=toggle;bar.insertBefore(b,bar.firstChild);
 }
 addButton();
+/* phone: a round PiP button in the top-right column, under Search (the spot marked on the screenshot), level with the Discover button on the left */
+function addPhoneButton(){
+  const R=document.getElementById('vTopR');if(!R)return false;
+  if(document.getElementById('vPip'))return true;
+  const b=document.createElement('button');b.type='button';b.className='fab';b.id='vPip';
+  b.title='Picture in Picture: the video floats while you use other apps';b.setAttribute('aria-label','Picture in Picture');
+  b.innerHTML='<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><rect x="12" y="11" width="6.5" height="5" rx="1.2" fill="currentColor" stroke="none"/></svg>';
+  b.onclick=toggle;R.append(b);
+  setInterval(()=>b.classList.toggle('on',inVideoPip()||!!docWin),800);
+  return true;
+}
+if(!addPhoneButton()){let n=0;const iv=setInterval(()=>{if(addPhoneButton()||++n>40)clearInterval(iv)},250)}
 window.AutoDjPip={toggle,open:openVideoPip,close:closeVideoPip,state:()=>({open:wanted,videoOk:rvOk,videoFor:rvFor,videoId:rvId,offset:rvOff,t:rv.currentTime,paused:rv.paused,ready:rv.readyState})};
 })();
