@@ -18,7 +18,8 @@
   .fab svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
   .fab.small{width:46px;height:46px}
   .fab.small svg{width:24px;height:24px}
-  #vVid.on{background:linear-gradient(135deg,var(--c1),var(--c2));border-color:transparent}
+  #vVid.on,#vPip.on{background:linear-gradient(135deg,var(--c1),var(--c2));border-color:transparent}
+  #vPip{margin-top:6px}                                              /* level with the Discover button on the left */
   #bSet,#bSearch,.boxctl{display:none!important}
   #bHome{top:calc(env(safe-area-inset-top,0px) + 78px)!important;left:calc(env(safe-area-inset-left,0px) + 12px)!important;width:46px;height:46px}
 
