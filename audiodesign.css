@@ -1,0 +1,35 @@
+/* audiodesign.css: the "audio" picture on laptop / TV (screens wider than 900 px).
+   A glass stage tinted by the album cover, the cover as a clean rounded square floating over a dotted glow, the title and artist under it,
+   and a glowing sound wave across the bottom (drawn by audiodesign.js). Phones keep their own layout. */
+#pwave{display:none}
+
+@media (min-width:901px){
+  #poster{padding:50px 28px 17% !important;gap:4px;overflow:hidden;justify-content:center}
+  #poster>*{position:relative;z-index:1;flex-shrink:0}
+
+  /* the cover colours flood the stage, like frosted glass over the artwork */
+  #pbg{filter:blur(58px) saturate(2) brightness(.82);opacity:1}
+  #poster::before{content:"";position:absolute;left:50%;top:38%;width:min(92%,1100px);aspect-ratio:1;transform:translate(-50%,-50%);z-index:0;pointer-events:none;
+    background:radial-gradient(circle,rgba(255,255,255,.75) 1.2px,transparent 1.7px) 0 0/15px 15px;
+    -webkit-mask-image:radial-gradient(circle,#000 0,rgba(0,0,0,.6) 26%,transparent 60%);mask-image:radial-gradient(circle,#000 0,rgba(0,0,0,.6) 26%,transparent 60%);
+    opacity:.5;animation:adDots 7s ease-in-out infinite alternate}
+  #poster::after{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
+    background:linear-gradient(118deg,rgba(255,255,255,.16),rgba(255,255,255,0) 34%,rgba(255,255,255,0) 72%,rgba(255,255,255,.07))}
+  @keyframes adDots{from{transform:translate(-50%,-50%) scale(.94);opacity:.36}to{transform:translate(-50%,-50%) scale(1.04);opacity:.62}}
+
+  /* the cover: a still, rounded square that floats gently */
+  #pcov{animation:adFloat 6s ease-in-out infinite alternate !important;flex:1 1 0 !important;height:auto !important;min-height:120px;max-height:340px;border-radius:26px;
+    box-shadow:0 0 0 1px rgba(255,255,255,.4),0 26px 60px -8px rgba(0,0,0,.5),0 0 90px -14px var(--c1),inset 0 1px 0 rgba(255,255,255,.35)}
+  @keyframes adFloat{from{transform:translateY(5px)}to{transform:translateY(-5px)}}
+  #ptitle{font-size:clamp(22px,2.7vw,40px);margin-top:16px;letter-spacing:.015em;text-shadow:0 2px 26px rgba(0,0,0,.55)}
+  #partist{font-size:clamp(14px,1.35vw,19px);opacity:.85}
+  .eq{display:none}
+
+  /* the sound wave */
+  #pwave{display:block;position:absolute;left:3%;right:3%;bottom:1%;width:94%;height:28%;z-index:1;pointer-events:none}
+  body.appidle #pwave,body.appidle #poster::before,body.appidle #poster::after{display:none}
+  #box.vid #pwave{display:none}
+
+  @media (max-height:700px){#ptitle{margin-top:10px}}
+}
+@media (prefers-reduced-motion:reduce){#pcov,#poster::before{animation:none !important}}
