@@ -9,7 +9,6 @@ if (!poster) return;
 const cv = document.createElement('canvas'); cv.id = 'pwave'; cv.setAttribute('aria-hidden', 'true');
 poster.appendChild(cv);
 const g = cv.getContext('2d');
-const wide = matchMedia('(min-width:901px)');
 let W = 1, H = 1, raf = 0, last = 0, amp = 0.05, grad = null, gradHue = -1;
 
 function size() {
@@ -36,7 +35,7 @@ function gradient(h) {
 }
 
 const isPaused = () => { try { return !!paused || !running; } catch (e) { return true; } };
-const visible = () => wide.matches && !document.hidden && !document.body.classList.contains('appidle') &&
+const visible = () => cv.offsetWidth > 0 && !document.hidden && !document.body.classList.contains('appidle') &&
   !document.body.classList.contains('manual-open') && !(document.getElementById('box') || { classList: { contains: () => false } }).classList.contains('vid');
 
 function frame(now) {
@@ -77,6 +76,5 @@ function frame(now) {
 }
 function schedule(ms) { if (raf) return; raf = -1; setTimeout(() => { raf = 0; if (visible()) { raf = requestAnimationFrame(frame); } else schedule(1200); }, ms || 0); }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) schedule(50); });
-wide.addEventListener && wide.addEventListener('change', () => schedule(50));
 size(); schedule(200);
 })();
