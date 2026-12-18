@@ -19,8 +19,8 @@ const G = window.vidGuard || { norm: s => String(s || '').toLowerCase(), stripCh
 /* ------------------------------------------------------------------------------------------------ build */
 const R = document.createElement('div');
 R.id = 'rbot'; R.dataset.state = 'idle'; R.tabIndex = 0; R.setAttribute('role', 'button');
-R.setAttribute('aria-label', 'DJ robot. Tap, then say the song you want to hear');
-R.title = 'Tap me and say a song, like "play Nkujjukira"';
+R.setAttribute('aria-label', 'DJ robot. Tap, then type the song you want to hear');
+R.title = 'Tap me and type a song';
 R.innerHTML =
   '<div class="rb-aura"></div>' +
   '<div class="rb-fig"><div class="rb-stage">' +
@@ -32,10 +32,15 @@ R.innerHTML =
     '<div class="rb-hs"><div class="rb-hn"><img class="rb-l" src="robot/rb_head.webp" alt="" draggable="false" decoding="async"><i class="rb-glow visor"></i><i class="rb-glow ear"></i></div></div>' +
   '</div></div>' +
   '<i class="rb-ring"></i><i class="rb-ring b"></i><i class="rb-ring c"></i>' +
-  '<span class="rb-mic"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span>' +
   '<div class="rb-say" role="status" aria-live="polite"></div>';
 flow.appendChild(R);
 const SAY = R.querySelector('.rb-say');
+/* a picture that cannot load shows a small broken-image icon that moves with the arm / head: hide such pictures completely */
+R.querySelectorAll('img').forEach(im => {
+  const bad = () => { im.style.display = 'none'; im.removeAttribute('src'); };
+  im.addEventListener('error', bad);
+  if (im.complete && im.naturalWidth === 0 && im.getAttribute('src')) setTimeout(() => { if (im.naturalWidth === 0) bad(); }, 1500);
+});
 
 /* ------------------------------------------------------------------------------------------------ small helpers */
 const rnd = a => a[Math.random() * a.length | 0];
@@ -64,8 +69,8 @@ function hide() { SAY.classList.remove('on'); sayUntil = 0; sayPri = 0; lastSayE
 
 const LINES = [
   'Are you enjoying the mix? 🎧', 'Turn it up! 🔊', 'Hands up if you love this one! 🙌', "Let's keep the party high! 🔥", 'Feel that bass? 😎',
-  'Who is dancing tonight? 💃🕺', 'The mix is cooking… 🎛️', 'Tap me and tell me a song to play 🎤', 'This one is for the dance floor! 🪩',
-  'Make some noise! 📣', "I'm just getting started… 😏", 'Say "play" and a song name. I got you! 🎤'
+  'Who is dancing tonight? 💃🕺', 'The mix is cooking… 🎛️', 'Tap me and type a song to play ⌨️', 'This one is for the dance floor! 🪩',
+  'Make some noise! 📣', "I'm just getting started… 😏", 'Tap me, type a song name and I will mix it in! ⌨️'
 ];
 
 /* ------------------------------------------------------------------------------------------------ tempo and state */
@@ -152,47 +157,16 @@ function stopListen(silent) {
 
 function typedFallback(msg) {
   stopListen(true); listening = false; R.dataset.state = state();
-  say((msg ? esc(msg) + '<br>' : '') + 'Type the song or artist:' +
+  say((msg ? esc(msg) + '<br>' : '') + 'Type a song or artist:' +
     '<form><input type="text" placeholder="e.g. Sheebah Nkujjukira" aria-label="Song or artist" autocomplete="off" autocapitalize="off"><button type="submit">Play</button></form>', 20000, 3, true);
   const f = SAY.querySelector('form'), i = SAY.querySelector('input');
   if (f) f.onsubmit = e => { e.preventDefault(); const v = i.value.trim(); if (!v) return; hide(); handle(v); };
   setTimeout(() => { try { i && i.focus(); } catch (e) {} }, 60);
 }
 
-function startListen() {
-  if (listening) { stopListen(); hide(); unduck(); return; }
-  if (!SR || /\bTV\b|SMART-TV|SmartTV|Tizen|Web0S|WebOS|AFT|BRAVIA|CrKey/i.test(navigator.userAgent)) return typedFallback('Type the song, same as the Search box.');   /* TVs and some browsers have no voice service: go straight to typing */
-  let r;
-  try { r = new SR(); } catch (e) { return typedFallback(); }
-  rec = r; gotFinal = false; gotAny = false;
-  r.lang = (navigator.language || 'en-US'); r.interimResults = true; r.maxAlternatives = 3; r.continuous = false;
-  duck();
-  listening = true; R.dataset.state = 'listen';
-  say('I\'m listening… 🎤<small>Say a song or artist, like "play Nkujjukira"</small>', 0, 3, true);
-  r.onresult = e => {
-    gotAny = true;
-    let txt = '', fin = false;
-    for (let k = e.resultIndex; k < e.results.length; k++) { txt += e.results[k][0].transcript; if (e.results[k].isFinal) fin = true; }
-    txt = txt.trim();
-    if (!txt) return;
-    if (fin) { gotFinal = true; stopListen(); handle(txt); }
-    else say('<span class="rb-heard">“' + esc(txt) + '”</span>', 0, 3, true);
-  };
-  r.onerror = e => {
-    const why = e && e.error;
-    if (why === 'no-speech' || why === 'aborted') return;               /* onend explains */
-    stopListen(); unduck();
-    if (why === 'not-allowed' || why === 'service-not-allowed') typedFallback('The microphone is blocked here. Allow the mic for this site, or type it.');
-    else if (why === 'network' || why === 'audio-capture' || why === 'language-not-supported') typedFallback("I can't use the microphone here, so just type it:");
-    else say("Sorry, I couldn't hear that. Tap me and try again. 🎤", 4000, 3);
-  };
-  r.onend = () => {
-    if (rec !== r) return;
-    stopListen();
-    if (!gotFinal) { unduck(); say(gotAny ? "I didn't catch that. Tap me and try again. 🎤" : "I didn't hear anything. Tap me and try again. 🎤", 4000, 3); }
-  };
-  try { r.start(); } catch (e) { stopListen(); unduck(); return typedFallback(); }
-  listenT = setTimeout(() => { if (rec === r) { try { r.stop(); } catch (e) {} } }, 12000);
+function startListen() {                                              /* typing only: no microphone */
+  if (SAY.querySelector('form')) { hide(); return; }
+  typedFallback();
 }
 
 /* ------------------------------------------------------------------------------------------------ understand what was said */
@@ -224,6 +198,23 @@ async function find(q) {
   return items;
 }
 
+/* put the songs right after the one that plays and let the Auto DJ mix into them (crossfade + effects), exactly like it mixes into any next song */
+function mixIn(list) {
+  try {
+    list.forEach(t => { try { if (isBanned(t)) unbanSong(t); } catch (e) {} });
+    if (!isRun() || !queue.length) { if (list.length > 1) setQueue(list); else playNow(list[0]); return; }
+    if (isPaused()) togglePause();
+    const c = queue[idx], keep = list.filter(t => !c || t.id !== c.id);
+    if (!keep.length) return;
+    if (isMix()) { idx = (idx + 1) % queue.length; pre = null; fd = null; fading = false; }   /* already mixing: finish that one first, then mix into the typed song */
+    const cu = queue[idx];
+    queue = [cu].concat(keep, queue.slice(idx + 1).filter(t => !keep.some(k => k.id === t.id)));
+    idx = 0; pre = null;
+    render();
+    mixNow(Math.min(fadeLen(), 8), 1);
+  } catch (e) { try { playNow(list[0]); } catch (x) {} }
+}
+
 async function handle(text) {
   const p = parse(text);
   const heard = '<span class="rb-heard">“' + esc(text) + '”</span>';
@@ -251,13 +242,11 @@ async function handle(text) {
       return say(heard + '<small>Plays next: <b>' + esc(nameOf(items[0])) + '</b> ✅</small>', 5000, 3);
     }
     if (isArtist || isGenre) {
-      setQueue(items.slice(0, 20));
-      if (isPaused()) togglePause();
+      mixIn(items.slice(0, 20));
       return say(heard + '<small>' + (isArtist ? 'Playing <b>' + esc(G.stripCh(items[0].ch) || p.q) + '</b> 🔥' : 'Playing a <b>' + esc(p.q) + '</b> mix 🔥') + '</small>', 5200, 3);
     }
-    playNow(items[0]);
-    setTimeout(() => { try { if (isPaused()) togglePause(); } catch (e) {} }, 400);
-    say(heard + '<small>Playing <b>' + esc(nameOf(items[0])) + '</b> 🎶</small>', 5200, 3);
+    mixIn([items[0]]);
+    say(heard + '<small>Mixing in <b>' + esc(nameOf(items[0])) + '</b> 🎛️🎶</small>', 5200, 3);
   } catch (e) {
     unduck();
     say("Hmm, the search didn't work: " + esc((e && e.message) || 'try again') + '. Try again in a moment.', 6000, 3);
@@ -271,7 +260,7 @@ SAY.addEventListener('click', e => e.stopPropagation());
 
 /* first visit: introduce itself once */
 setTimeout(() => {
-  try { if (!localStorage.getItem('adjRobotHi')) { say("Hi, I'm your DJ! 👋<small>Tap me and say a song to play.</small>", 7000, 2); localStorage.setItem('adjRobotHi', '1'); } } catch (e) {}
+  try { if (!localStorage.getItem('adjRobotHi')) { say("Hi, I'm your DJ! 👋<small>Tap me and type a song to mix in.</small>", 7000, 2); localStorage.setItem('adjRobotHi', '1'); } } catch (e) {}
 }, 2500);
 
 window.djRobot = { say: (m, ms) => say(esc(m), ms || 4000, 2), handle, listen: startListen, parse };
