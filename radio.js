@@ -52,7 +52,8 @@ const DJE=()=>window.djEra||null;
 const eraOfC=c=>{const e=DJE();return e?e.of(c):'?'};              /* 'old' | 'new' | '?' */
 
 /* ---------------------------------------------------------------- 3. filters */
-const NONMUSIC=/\b(vlogs?|skits?|trailer|teaser|reactions?|reacts?|reacting|memes?|funny|comedy|prank|challenge|interview|podcast|behind the scenes|making of|bts|tutorial|how to|review|news|documentary|episode|full album|album stream|compilation|megamix|dj mix|mixtape|mix \d{4}|non[- ]?stop|nonstop|mashup|medley|playlist|\d+ ?(hours?|hrs?)|best of|top \d+|greatest hits|karaoke|8d audio|nightcore|sped up|slowed|reverb|shorts?|ringtone|whatsapp status|full movie|gist|sermon|preaching|talk show)\b/i;
+const NONMUSIC_OLD=/\b(vlogs?|skits?|trailer|teaser|reactions?|reacts?|reacting|memes?|funny|comedy|prank|challenge|interview|podcast|behind the scenes|making of|bts|tutorial|how to|review|news|documentary|episode|full album|album stream|compilation|megamix|dj mix|mixtape|mix \d{4}|non[- ]?stop|nonstop|mashup|medley|playlist|\d+ ?(hours?|hrs?)|best of|top \d+|greatest hits|karaoke|8d audio|nightcore|sped up|slowed|reverb|shorts?|ringtone|whatsapp status|full movie|gist|sermon|preaching|talk show)\b/i;
+const NONMUSIC=window.vidGuard?window.vidGuard.merge(NONMUSIC_OLD):NONMUSIC_OLD;
 const MUSICY=/music|pop|hip hop|rock|jazz|soul|electronic|reggae|gospel|christian|r&b|country|classical|dance|afro|latin|rap|house|blues|folk|metal|funk|disco|ambient|techno|trap|drill|amapiano|dancehall/;
 function hardOK(t,cfg,sn){
   const title=t.title||'';
