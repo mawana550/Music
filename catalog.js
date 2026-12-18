@@ -238,12 +238,12 @@ function hybrid(i) {
     const id = typeof a === 'string' ? a : a && a.videoId, at = (a && a.startSeconds) || 0, m = id && matches.get(id);
     const wantVid = typeof vidOn !== 'undefined' && vidOn;      /* video mode: the catalog has no picture, so YouTube plays (videomode.js finds the official video) */
     const my = ++gate;
-    /* video mode and this song's official video is not known yet: hold the load for a moment (2.5 s at most) while it is looked up, so the
+    /* video mode and this song's official video is not known yet: hold the load for a moment (1.5 s at most) while it is looked up, so the
        song starts on its video straight away instead of starting on the audio upload and switching afterwards. Songs that were looked up
        ahead of time in the background (videomode.js prefetch) are known already and start at once. */
     const ov = window.officialVideo, tk = wantVid && id && !skipGate && ov && ov.need && ov.need(id);
     if (tk) {
-      Promise.race([ov.find(tk), new Promise(r => setTimeout(r, 2500))]).then(() => {
+      Promise.race([ov.find(tk), new Promise(r => setTimeout(r, 1500))]).then(() => {
         if (my !== gate) return;                                 /* another song was loaded, or this deck was stopped, meanwhile */
         skipGate = true; try { p.loadVideoById(a); } finally { skipGate = false; }
       });
