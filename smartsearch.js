@@ -40,7 +40,8 @@ function cleanTitle(t){
 const stripCh=c=>String(c||'').replace(/\s*-\s*topic$/i,'').replace(/vevo$/i,'').replace(/\s*(official|music|records|entertainment|channel)\s*$/ig,'').trim();
 
 /* things that are never "the song": fan uploads and other kinds of video */
-const DROP=/\b(karaoke|sped\s*up|speed\s*up|slowed|reverb version|nightcore|8d\s*audio|reaction|reacts?\s+to|lyric\s*video|lyrics\s*video|with lyrics|full\s*album|megamix|dj\s*mix|mixtape|non\s*stop|nonstop|tutorial|how to play|fan\s*cam|behind the scenes|interview|podcast|trailer|teaser|compilation|best of|top\s*\d+|playlist|piano cover|guitar cover|drum cover|cover by|covered by)\b|[\(\[]\s*cover\s*[\)\]]|\bcover\s*[\)\]]|\blive (at|in|from|on|session|performance)\b|\bin concert\b/i;
+const DROP_OLD=/\b(karaoke|sped\s*up|speed\s*up|slowed|reverb version|nightcore|8d\s*audio|reaction|reacts?\s+to|lyric\s*video|lyrics\s*video|with lyrics|full\s*album|megamix|dj\s*mix|mixtape|non\s*stop|nonstop|tutorial|how to play|fan\s*cam|behind the scenes|interview|podcast|trailer|teaser|compilation|best of|top\s*\d+|playlist|piano cover|guitar cover|drum cover|cover by|covered by)\b|[\(\[]\s*cover\s*[\)\]]|\bcover\s*[\)\]]|\blive (at|in|from|on|session|performance)\b|\bin concert\b/i;
+const DROP=window.vidGuard?window.vidGuard.merge(DROP_OLD):DROP_OLD;
 const DROP_INST=/\binstrumental\b|\bkaraoke\b|\bminus one\b/i;
 
 /* ---------------------------------------------------------------- 1. the server (YouTube Music) */
