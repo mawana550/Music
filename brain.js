@@ -289,7 +289,10 @@ function vibePick(){
 const isGospel = t => /gospel|worship|praise|christian|jesus/i.test((t?.title||'') + ' ' + (t?.ch||''));
 const isAmapiano = t => /amapiano|yanos|log drum/i.test((t?.title||'') + ' ' + (t?.ch||''));
 
+/* the list plays in the order it is organized (default). Turn off with  localStorage.adjKeepOrder = '0'  to let the DJ re-order what comes next. */
+window.__keepOrder=(()=>{try{return localStorage.getItem('adjKeepOrder')!=='0'}catch(e){return true}})();
 function smartPick(){
+  if(window.__keepOrder)return;
   LK.pick='';
   if(!smartOK||pre||queue.length<3||idx+2>=queue.length)return;
   if(lockLive())return slotPick();                                       // artist lock on: the 10-song slot picker decides
@@ -343,6 +346,7 @@ const tierOf=t=>{const b=bpmEst(t);return b<92?0:b>118?2:1};
 window.tierOf=tierOf;window.bpmEst=bpmEst;   /* bpmEst is used by Manual DJ's SYNC button */
 
 function tempoPick(){
+  if(window.__keepOrder)return;
   if(!djOn||!smartOK||pre||queue.length<3||idx+1>=queue.length)return;
   if(lockLive())return lockedTempo();                                    // never overwrite a slot pick with an outside artist
   if(radioOn)return;                                                      // vibePick already matched energy + BPM for the radio
