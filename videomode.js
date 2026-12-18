@@ -6,7 +6,7 @@
  * Load AFTER catalog.js. Uses the app's own yt(), names(), OFFV / OFFA, queue, P, active, vidOn. */
 (() => {
 'use strict';
-const KEY = 'adjOfficialVid2';                                    /* v2: the old list may hold concerts / challenges found by the old, loose search */
+const KEY = 'adjOfficialVid3';                                    /* v2: the old list may hold concerts / challenges found by the old, loose search */
 let cache = {};                                                   /* audio id -> official video id ('' = none found) */
 try { cache = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) {}
 const save = () => { try { const k = Object.keys(cache); if (k.length > 500) k.slice(0, 100).forEach(x => delete cache[x]); localStorage.setItem(KEY, JSON.stringify(cache)); } catch (e) {} };
@@ -31,35 +31,50 @@ function need(id) {
    and fan uploads are never accepted. If nothing passes, the answer is "none" (cached): the app stays on the audio + poster and does not keep hunting. */
 const G = window.vidGuard;
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+/* never wanted, even when the title matches the song: concerts, live shows, dance / challenge / meme clips, shorts, covers, reactions, mixes */
+const NOPE = /#shorts|\bshorts?\b|\bdance\b|dancing|dancers?|choreo(graphy)?|\bchallenge\b|\bmemes?\b|\btrend(ing)?\b|tik ?tok|\bviral\b|compilation|\blive (at|in|from|on|performance|show|concert|session)\b|\bconcert\b|\bfestival\b|\breaction\b|\breacts? to\b|\bcover(ed)?\b|karaoke|instrumental|nightcore|slowed|sped up|\b(1|one) hour\b|\bnon ?stop\b|\bjukebox\b|\bmix\b|behind the scenes|\bmaking of\b|\bteaser\b|\bsnippet\b|\bpreview\b|\bstatus\b/i;
 async function pick(t) {
   let n = { song: t.title, art: t.ch || '' };
   try { n = names(t); } catch (e) {}
   const want = toks(n.song), who = toks(n.art), artist = n.art || (t.ch || '').replace(/ - Topic$/i, '');
-  const j = await withTimeout(yt('search?part=snippet&type=video&videoEmbeddable=true&maxResults=10&q=' + encodeURIComponent((artist + ' ' + n.song + ' official video').trim())), 8000);
-  const c = [];
-  (j.items || []).forEach(i => {
-    const id = i.id && i.id.videoId, title = dec((i.snippet && i.snippet.title) || ''), ch = dec((i.snippet && i.snippet.channelTitle) || ''), desc = dec((i.snippet && i.snippet.description) || '');
-    if (!id || id === t.id) return;
-    if (AUDIOISH.test(title) && !/official (music )?video|music video/i.test(title)) return;       /* an audio / lyric upload is not a video */
-    const item = { id, title, ch, desc, seed: t.title };
-    const tr = G.trust(item, artist);
-    if (tr < G.OK_TRUST) return;
-    const tt = toks(title + ' ' + ch), hit = want.length ? want.filter(w => tt.includes(w)).length / want.length : 0;
-    if (hit < .6) return;                                                                           /* must be THIS song */
-    c.push({ id, tr, hit, sc: hit * 2 + tr });
-  });
-  if (!c.length) return '';
-  c.sort((a, b) => b.sc - a.sc);
-  const top = c.slice(0, 3);
-  let ds = {};                                                                                      /* one cheap call: how long are they? (concerts and mixes are long) */
-  try {
-    const d = await withTimeout(yt('videos?part=contentDetails&id=' + top.map(x => x.id).join(',')), 4000);
-    (d.items || []).forEach(v => { ds[v.id] = typeof isoSec === 'function' ? isoSec(v.contentDetails && v.contentDetails.duration) : 0; });
-  } catch (e) {}
   let audioSec = 0; try { audioSec = (typeof durs !== 'undefined' && durs[t.id]) || 0; } catch (e) {}
-  for (const x of top) {
-    if (!(x.id in ds) && top.length && Object.keys(ds).length) continue;                           /* the length call worked but this one is missing: do not trust it */
-    if (G.lenOK(ds[x.id], audioSec)) return x.id;
+  const seen = new Set();
+  /* Any real video of THIS song counts: the official one is preferred, but a song that has no "official video" still gets its main video */
+  for (const suffix of [' official video', ' music video']) {
+    const j = await withTimeout(yt('search?part=snippet&type=video&videoEmbeddable=true&maxResults=15&q=' + encodeURIComponent((artist + ' ' + n.song + suffix).trim())), 8000);
+    const c = [];
+    (j.items || []).forEach(i => {
+      const id = i.id && i.id.videoId, title = dec((i.snippet && i.snippet.title) || ''), ch = dec((i.snippet && i.snippet.channelTitle) || ''), desc = dec((i.snippet && i.snippet.description) || '');
+      if (!id || id === t.id || seen.has(id)) return;
+      seen.add(id);
+      if (/ - topic$/i.test(ch)) return;                                                              /* art tracks have no picture */
+      if (AUDIOISH.test(title) && !/official (music )?video|music video/i.test(title)) return;         /* an audio / lyric upload is not a video */
+      if (NOPE.test(title) && !NOPE.test(t.title || '')) return;                                       /* concert, dance, meme, short ... */
+      const item = { id, title, ch, desc, seed: t.title };
+      let bad = false; try { bad = G.bad(title, t.title); } catch (e) {}
+      if (bad) return;
+      const tt = toks(title + ' ' + ch), hit = want.length ? want.filter(w => tt.includes(w)).length / want.length : 0;
+      if (hit < .6) return;                                                                           /* must be THIS song */
+      const artistIn = !who.length || who.some(w => w.length > 2 && tt.includes(w));
+      if (!artistIn) return;                                                                           /* ... by THIS artist */
+      let tr = 0; try { tr = G.trust(item, artist); } catch (e) {}
+      const off = /official\s*(music\s*)?(video|mv|m\/v)|music video/i.test(title) ? .5 : 0;
+      c.push({ id, sc: hit * 2 + tr + off });
+    });
+    if (!c.length) continue;
+    c.sort((a, b) => b.sc - a.sc);
+    const top = c.slice(0, 4);
+    let ds = {};                                                                                      /* one cheap call: how long are they? (concerts and mixes are long, shorts are short) */
+    try {
+      const d = await withTimeout(yt('videos?part=contentDetails&id=' + top.map(x => x.id).join(',')), 4000);
+      (d.items || []).forEach(v => { ds[v.id] = typeof isoSec === 'function' ? isoSec(v.contentDetails && v.contentDetails.duration) : 0; });
+    } catch (e) {}
+    for (const x of top) {
+      const s = ds[x.id];
+      if (s > 0 && (s < 75 || s > 600)) continue;
+      if (s > 0 && audioSec > 0 && (s < audioSec - 40 || s > audioSec + 90)) continue;
+      return x.id;
+    }
   }
   return '';
 }
