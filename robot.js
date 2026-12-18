@@ -198,17 +198,37 @@ async function find(q) {
   return items;
 }
 
-/* put the songs right after the one that plays. The current song carries on until its normal mix point, then the Auto DJ mixes into them
-   (crossfade + effects) instead of the song that was queued next. Nothing is cut short. */
+/* REQUESTED SONGS. A song asked for here plays next, whatever the Auto DJ's own picks, the taste brain, tempo matching or radio would choose.
+   `wants` holds the requested ids in order; pin() keeps them at the front of the up-next list (right after the song that plays now, or that is mixing in). */
+let wants = [];
+function pin() {
+  try {
+    if (!wants.length || !queue.length) return;
+    const cu = queue[idx] ? queue[idx].id : '';
+    wants = wants.filter(id => id !== cu && queue.some((t, i) => i > idx && t.id === id));      /* played already, or gone from the list */
+    let moved = false;
+    wants.forEach((id, k) => {
+      const pos = queue.findIndex((t, i) => i > idx && t.id === id), to = idx + 1 + k;
+      if (pos > to) { const [t] = queue.splice(pos, 1); queue.splice(to, 0, t); moved = true; }
+    });
+    if (moved) { if (!fading) pre = null; try { render(); } catch (e) {} }
+  } catch (e) {}
+}
+window.__pinNext = pin;                                              /* brain.js calls this right after its own picks */
+setInterval(pin, 400);                                               /* and any other reshuffle is put right within a moment */
+
+/* ONE song only: it goes in right after the current song, which carries on until its normal mix point; then the Auto DJ mixes into it */
 function mixIn(list) {
   try {
-    list.forEach(t => { try { if (isBanned(t)) unbanSong(t); } catch (e) {} });
-    if (!isRun() || !queue.length) { if (list.length > 1) setQueue(list); else playNow(list[0]); return; }
-    const c = queue[idx], keep = list.filter(t => !c || t.id !== c.id);
-    if (!keep.length) return;
-    const rest = queue.slice(idx + 1).filter(t => !keep.some(k => k.id === t.id));     /* a copy already queued moves up instead of playing twice */
-    queue = queue.slice(0, idx + 1).concat(keep, rest);
-    if (!fading) pre = null;                                           /* the song prepared as "next" is replaced by the requested one */
+    const t = list[0]; if (!t) return;
+    try { if (isBanned(t)) unbanSong(t); } catch (e) {}
+    if (!isRun() || !queue.length) { wants = []; playNow(t); return; }
+    const c = queue[idx];
+    if (c && c.id === t.id) return;
+    queue = queue.filter((x, i) => i <= idx || x.id !== t.id);       /* a copy already waiting further down moves up instead of playing twice */
+    queue.splice(idx + 1, 0, t);
+    wants = [t.id].concat(wants.filter(id => id !== t.id));
+    if (!fading) pre = null;                                         /* the song prepared as "next" is replaced by the requested one */
     render();
   } catch (e) { try { playNext(list[0]); } catch (x) {} }
 }
@@ -227,22 +247,7 @@ async function handle(text) {
     const items = await find(p.q);
     if (!items.length) { unduck(); return say(heard + '<small>I couldn\'t find an official song for that. Try again with the artist name. 🎤</small>', 6000, 3); }
 
-    /* a whole artist or a genre -> a mix; one song -> play that song */
-    const qn = G.norm(p.q), top = items.slice(0, 8);
-    const by = {};
-    top.forEach(t => { const k = G.norm(G.stripCh(t.ch)); (by[k] = by[k] || new Set()).add(G.norm(t.title)); });
-    const lead = Object.entries(by).sort((a, b) => b[1].size - a[1].size)[0];
-    const isArtist = lead && lead[0] && lead[1].size >= 5 && (qn.includes(lead[0]) || lead[0].includes(qn)) && qn.split(' ').length <= 3;
-    const isGenre = GENRE_RX.test(p.q.trim());
     pausedByMe = false;
-    if (p.next && !isArtist && !isGenre) {
-      mixIn([items[0]]);
-      return say(heard + '<small>Plays next: <b>' + esc(nameOf(items[0])) + '</b> ✅</small>', 5000, 3);
-    }
-    if (isArtist || isGenre) {
-      mixIn(items.slice(0, 20));
-      return say(heard + '<small>' + (isArtist ? 'Next up: <b>' + esc(G.stripCh(items[0].ch) || p.q) + '</b> 🔥' : 'Next up: a <b>' + esc(p.q) + '</b> mix 🔥') + '</small>', 5200, 3);
-    }
     mixIn([items[0]]);
     say(heard + '<small>Plays next: <b>' + esc(nameOf(items[0])) + '</b> ✅</small>', 5200, 3);
   } catch (e) {
@@ -260,6 +265,24 @@ SAY.addEventListener('click', e => e.stopPropagation());
 setTimeout(() => {
   try { if (!localStorage.getItem('adjRobotHi')) { say("Hi, I'm your DJ! 👋<small>Tap me and type a song. It plays next.</small>", 7000, 2); localStorage.setItem('adjRobotHi', '1'); } } catch (e) {}
 }, 2500);
+
+/* FULL SCREEN VIDEO: the DJ moves into the picture (only what is inside the box shows in full screen) and moves back out afterwards */
+{
+  const box = $('box');
+  if (box) {
+    const sync = () => {
+      const fs = box.classList.contains('fs');
+      if (fs && R.parentNode !== box) box.appendChild(R);
+      else if (!fs && R.parentNode !== flow) flow.appendChild(R);
+    };
+    new MutationObserver(sync).observe(box, { attributes: true, attributeFilter: ['class'] });
+    document.addEventListener('fullscreenchange', sync);
+    box.addEventListener('dblclick', e => {                        /* double click the picture: full screen on / off */
+      if (e.target.closest('button, input, #fsctl, #rbot, a')) return;
+      try { box.classList.contains('fs') ? exitFS() : enterFS(); } catch (x) {}
+    });
+  }
+}
 
 window.djRobot = { say: (m, ms) => say(esc(m), ms || 4000, 2), handle, listen: startListen, parse };
 })();
