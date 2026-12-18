@@ -70,7 +70,7 @@ function hide() { SAY.classList.remove('on'); sayUntil = 0; sayPri = 0; lastSayE
 const LINES = [
   'Are you enjoying the mix? 🎧', 'Turn it up! 🔊', 'Hands up if you love this one! 🙌', "Let's keep the party high! 🔥", 'Feel that bass? 😎',
   'Who is dancing tonight? 💃🕺', 'The mix is cooking… 🎛️', 'Tap me and type a song to play ⌨️', 'This one is for the dance floor! 🪩',
-  'Make some noise! 📣', "I'm just getting started… 😏", 'Tap me, type a song name and I will mix it in! ⌨️'
+  'Make some noise! 📣', "I'm just getting started… 😏", 'Tap me, type a song and it plays next! ⌨️'
 ];
 
 /* ------------------------------------------------------------------------------------------------ tempo and state */
@@ -198,21 +198,19 @@ async function find(q) {
   return items;
 }
 
-/* put the songs right after the one that plays and let the Auto DJ mix into them (crossfade + effects), exactly like it mixes into any next song */
+/* put the songs right after the one that plays. The current song carries on until its normal mix point, then the Auto DJ mixes into them
+   (crossfade + effects) instead of the song that was queued next. Nothing is cut short. */
 function mixIn(list) {
   try {
     list.forEach(t => { try { if (isBanned(t)) unbanSong(t); } catch (e) {} });
     if (!isRun() || !queue.length) { if (list.length > 1) setQueue(list); else playNow(list[0]); return; }
-    if (isPaused()) togglePause();
     const c = queue[idx], keep = list.filter(t => !c || t.id !== c.id);
     if (!keep.length) return;
-    if (isMix()) { idx = (idx + 1) % queue.length; pre = null; fd = null; fading = false; }   /* already mixing: finish that one first, then mix into the typed song */
-    const cu = queue[idx];
-    queue = [cu].concat(keep, queue.slice(idx + 1).filter(t => !keep.some(k => k.id === t.id)));
-    idx = 0; pre = null;
+    const rest = queue.slice(idx + 1).filter(t => !keep.some(k => k.id === t.id));     /* a copy already queued moves up instead of playing twice */
+    queue = queue.slice(0, idx + 1).concat(keep, rest);
+    if (!fading) pre = null;                                           /* the song prepared as "next" is replaced by the requested one */
     render();
-    mixNow(Math.min(fadeLen(), 8), 1);
-  } catch (e) { try { playNow(list[0]); } catch (x) {} }
+  } catch (e) { try { playNext(list[0]); } catch (x) {} }
 }
 
 async function handle(text) {
@@ -238,15 +236,15 @@ async function handle(text) {
     const isGenre = GENRE_RX.test(p.q.trim());
     pausedByMe = false;
     if (p.next && !isArtist && !isGenre) {
-      playNext(items[0]); if (isPaused()) togglePause();
+      mixIn([items[0]]);
       return say(heard + '<small>Plays next: <b>' + esc(nameOf(items[0])) + '</b> ✅</small>', 5000, 3);
     }
     if (isArtist || isGenre) {
       mixIn(items.slice(0, 20));
-      return say(heard + '<small>' + (isArtist ? 'Playing <b>' + esc(G.stripCh(items[0].ch) || p.q) + '</b> 🔥' : 'Playing a <b>' + esc(p.q) + '</b> mix 🔥') + '</small>', 5200, 3);
+      return say(heard + '<small>' + (isArtist ? 'Next up: <b>' + esc(G.stripCh(items[0].ch) || p.q) + '</b> 🔥' : 'Next up: a <b>' + esc(p.q) + '</b> mix 🔥') + '</small>', 5200, 3);
     }
     mixIn([items[0]]);
-    say(heard + '<small>Mixing in <b>' + esc(nameOf(items[0])) + '</b> 🎛️🎶</small>', 5200, 3);
+    say(heard + '<small>Plays next: <b>' + esc(nameOf(items[0])) + '</b> ✅</small>', 5200, 3);
   } catch (e) {
     unduck();
     say("Hmm, the search didn't work: " + esc((e && e.message) || 'try again') + '. Try again in a moment.', 6000, 3);
@@ -260,7 +258,7 @@ SAY.addEventListener('click', e => e.stopPropagation());
 
 /* first visit: introduce itself once */
 setTimeout(() => {
-  try { if (!localStorage.getItem('adjRobotHi')) { say("Hi, I'm your DJ! 👋<small>Tap me and type a song to mix in.</small>", 7000, 2); localStorage.setItem('adjRobotHi', '1'); } } catch (e) {}
+  try { if (!localStorage.getItem('adjRobotHi')) { say("Hi, I'm your DJ! 👋<small>Tap me and type a song. It plays next.</small>", 7000, 2); localStorage.setItem('adjRobotHi', '1'); } } catch (e) {}
 }, 2500);
 
 window.djRobot = { say: (m, ms) => say(esc(m), ms || 4000, 2), handle, listen: startListen, parse };
