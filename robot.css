@@ -139,3 +139,7 @@ body.noflow #rbot,body.manual-open #rbot{display:none}
 #rbot .rb-say button{border:0}
 
 #rbot .rb-mic{display:none!important}
+
+/* in full screen video the DJ stays on screen, bottom right, above the controls */
+#box.fs #rbot{display:block!important;position:absolute;z-index:70;right:18px!important;left:auto!important;top:auto!important;bottom:104px!important;height:min(32vh,240px)!important;opacity:1!important;pointer-events:auto}
+#box.fs.idle #rbot{opacity:1!important}
