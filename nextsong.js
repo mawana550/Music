@@ -230,8 +230,9 @@ const wpick = list => {                                          /* weighted cho
 };
 
 const ON = () => J('adjNSOff', 0) !== 1;
-function pick(why) {
-  if (!ON() || window.__keepOrder) return false;                                         /* switched off in Settings: brain.js's vibePick() runs as before */
+function pick(why) { return window.__windowed ? window.__windowed(_pick)(why) : _pick(why); }
+function _pick(why) {
+  if (!ON()) return false;                                         /* switched off in Settings: brain.js's vibePick() runs as before */
   if (typeof radioOn === 'undefined' || !radioOn || !queue.length || idx + 1 >= queue.length) return false;
   const cur = queue[idx]; if (!cur) return false;
   /* songs you already disliked still go (same rule as before) */
