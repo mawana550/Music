@@ -88,7 +88,8 @@ async function ycall(path, force) {
 
 const tr = (id, s) => ({ id, title: dec(s.title || ''), ch: dec(s.channelTitle || ''), chId: s.channelId || '' });
 const VC = {};                                         /* YouTube id -> view count (shown as "2.1M views") */
-const JUNK = /\b(trailer|teaser|reaction|interview|podcast|behind the scenes|full album|compilation)\b/i;
+const JUNK_OLD = /\b(trailer|teaser|reaction|interview|podcast|behind the scenes|full album|compilation)\b/i;
+const JUNK = window.vidGuard ? window.vidGuard.merge(JUNK_OLD) : JUNK_OLD;
 
 async function withDur(list, force) {                 /* 45 s .. 7 min (or your own max): same spirit as the radio's filters */
   const need = [...new Set(list.map(t => t.id).filter(id => durs[id] == null))];
