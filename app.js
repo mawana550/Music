@@ -625,7 +625,16 @@ async function yt(path){
   const skip=new Set(),dead=keyDead();let last=null,burned=0;
   for(;;){
     const live=pool.filter(k=>dead[k]!==ptDay()&&!skip.has(k));
-    if(!live.length)break;
+    if(!live.length){
+      /* every key is finished: start again from key 1, same order (1, 2, 3, then 1 ...). At most one new round per minute, so a day with no quota left does not hammer Google. */
+      if(pool.length&&(!window.__ytLapAt||Date.now()-window.__ytLapAt>60000)){
+        window.__ytLapAt=Date.now();try{localStorage.removeItem('ykdead')}catch(e){}
+        Object.keys(dead).forEach(x=>delete dead[x]);skip.clear();
+        try{say('All YouTube keys were used up. Trying key 1 again.',[],4000)}catch(e){}
+        continue;
+      }
+      break;
+    }
     const key=live[0],r=await fetch(url(path)+'&key='+encodeURIComponent(key));
     const j=await r.json();
     if(!j.error)return j;
