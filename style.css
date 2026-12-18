@@ -383,3 +383,7 @@ body.mixing .b,body.mixing .beam,body.mixing .ring i,body.mixing .halo,body.mixi
 .x::after{content:"";position:absolute;inset:-6px}
 .sheet>.x{position:sticky;top:6px;right:auto;margin:0 0 -40px auto;z-index:8;background:rgba(40,26,46,.95);border:1px solid rgba(255,255,255,.28)}
 .sheet>.x svg{width:18px;height:18px}
+
+/* video mode, but no official video was found for this song: show the poster instead of a random picture */
+#box.vid.nov .vwrap{opacity:0}
+#box.vid.nov #pbg,#box.vid.nov #poster{opacity:1;pointer-events:auto}
