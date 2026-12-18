@@ -133,7 +133,7 @@ function tick() {
   }
 }
 const st_ = () => { try { return st[active] || 0; } catch (e) { return 0; } };           /* the song's start second (app.js `st`) */
-setInterval(tick, 500);
+setInterval(tick, 1000);
 document.addEventListener('visibilitychange', () => R.classList.toggle('rb-off', document.hidden));
 
 /* ------------------------------------------------------------------------------------------------ voice: tap, talk, play */
@@ -161,7 +161,7 @@ function typedFallback(msg) {
 
 function startListen() {
   if (listening) { stopListen(); hide(); unduck(); return; }
-  if (!SR) return typedFallback("I can't hear on this browser.");
+  if (!SR || /\bTV\b|SMART-TV|SmartTV|Tizen|Web0S|WebOS|AFT|BRAVIA|CrKey/i.test(navigator.userAgent)) return typedFallback('Type the song, same as the Search box.');   /* TVs and some browsers have no voice service: go straight to typing */
   let r;
   try { r = new SR(); } catch (e) { return typedFallback(); }
   rec = r; gotFinal = false; gotAny = false;
@@ -183,7 +183,7 @@ function startListen() {
     if (why === 'no-speech' || why === 'aborted') return;               /* onend explains */
     stopListen(); unduck();
     if (why === 'not-allowed' || why === 'service-not-allowed') typedFallback('The microphone is blocked here. Allow the mic for this site, or type it.');
-    else if (why === 'network') say('I need the internet to hear you. Try again in a moment. 📶', 4500, 3);
+    else if (why === 'network' || why === 'audio-capture' || why === 'language-not-supported') typedFallback("I can't use the microphone here, so just type it:");
     else say("Sorry, I couldn't hear that. Tap me and try again. 🎤", 4000, 3);
   };
   r.onend = () => {
