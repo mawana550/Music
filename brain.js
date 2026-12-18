@@ -414,7 +414,7 @@ window.beginFade=function(f){
 };
 
 const _w=window.warmNext;
-window.warmNext=function(dir=1,at=null){if(dir===1&&at==null){try{smartPick()}catch(e){}try{tempoPick()}catch(e){}}return _w.call(this,dir,at)};
+window.warmNext=function(dir=1,at=null){if(dir===1&&at==null){try{smartPick()}catch(e){}try{tempoPick()}catch(e){}try{window.__pinNext&&window.__pinNext()}catch(e){}}return _w.call(this,dir,at)};
 const _ot=window.onTrack;
 window.onTrack=function(){
   const r=_ot.apply(this,arguments);
