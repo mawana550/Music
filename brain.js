@@ -289,10 +289,20 @@ function vibePick(){
 const isGospel = t => /gospel|worship|praise|christian|jesus/i.test((t?.title||'') + ' ' + (t?.ch||''));
 const isAmapiano = t => /amapiano|yanos|log drum/i.test((t?.title||'') + ' ' + (t?.ch||''));
 
-/* the list plays in the order it is organized (default). Turn off with  localStorage.adjKeepOrder = '0'  to let the DJ re-order what comes next. */
-window.__keepOrder=(()=>{try{return localStorage.getItem('adjKeepOrder')!=='0'}catch(e){return true}})();
-function smartPick(){
-  if(window.__keepOrder)return;
+/* The DJ picks the best next song for the vibe and tempo, but ONLY from the next few songs of the list (default 8), so the list stays roughly in its own order.
+   Change the number with  localStorage.adjPickWindow = '10'  (or any number). The rest of the list is untouched and comes back behind them. */
+window.__pickWindow=(()=>{try{return Math.max(2,+localStorage.getItem('adjPickWindow')||8)}catch(e){return 8}})();
+window.__noResort=true;                                                  /* a search result list is not re-sorted as a whole */
+window.__windowed=function(fn){return function(){
+  const W=window.__pickWindow||8;
+  if(typeof queue!=='undefined'&&queue.length>idx+1+W){
+    const tail=queue.splice(idx+1+W);
+    try{return fn.apply(this,arguments)}finally{for(const t of tail)queue.push(t)}
+  }
+  return fn.apply(this,arguments);
+}};
+function smartPick(){return window.__windowed(_smartPick)()}
+function _smartPick(){
   LK.pick='';
   if(!smartOK||pre||queue.length<3||idx+2>=queue.length)return;
   if(lockLive())return slotPick();                                       // artist lock on: the 10-song slot picker decides
@@ -345,8 +355,8 @@ const bpmEst=t=>{const x=meta[t.id],h=[t.title,t.ch,...(x?[...x.tags,...x.topics
 const tierOf=t=>{const b=bpmEst(t);return b<92?0:b>118?2:1};
 window.tierOf=tierOf;window.bpmEst=bpmEst;   /* bpmEst is used by Manual DJ's SYNC button */
 
-function tempoPick(){
-  if(window.__keepOrder)return;
+function tempoPick(){return window.__windowed(_tempoPick)()}
+function _tempoPick(){
   if(!djOn||!smartOK||pre||queue.length<3||idx+1>=queue.length)return;
   if(lockLive())return lockedTempo();                                    // never overwrite a slot pick with an outside artist
   if(radioOn)return;                                                      // vibePick already matched energy + BPM for the radio
