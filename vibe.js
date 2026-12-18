@@ -42,7 +42,7 @@ const _sq=window.setQueue;
 window.setQueue=function(items){
   if(inSearch){const ok=items.filter(t=>(T.tr['yt'+t.id]||0)>-2);if(ok.length)items=ok}
   const r=_sq.call(this,items);
-  try{if(inSearch&&queue.length>2){
+  try{if(inSearch&&queue.length>2&&!window.__keepOrder){
     const sc=t=>(T.ar[art(t)]||0)+(T.tr['yt'+t.id]||0)*.5+Math.random()*1.5;
     queue=[queue[0],...queue.slice(1).sort((a,b)=>sc(b)-sc(a))];pre=null;
   }}catch(e){}
