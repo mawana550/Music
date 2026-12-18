@@ -43,7 +43,8 @@ const engineSetting=()=>{try{
   host.appendChild(d);const s=d.querySelector('select');s.value=ENGINE;s.onchange=()=>{store.set('adjEngine',s.value);try{say('Audio engine changed. Refreshing…',[],3000)}catch(e){}setTimeout(()=>refresh(),800)};
 }catch(e){}};
 /* one tap to switch: "YouTube video" (old player, shows the music video) <-> "Audio decks" (crossfades, EQ, lock screen). The queue and position are saved, so the page reloads where you were. */
-function engineButton(){try{
+function engineButton(){return;try{  /* removed: this button reloaded the whole page, and looked like the Video / Audio switch */
+  
   const bar=document.querySelector('.boxctl');if(!bar||document.getElementById('bEng'))return;
   const b=document.createElement('button');b.id='bEng';
   b.innerHTML='<span>'+(ENGINE==='yt'?'Audio decks':'YouTube video')+'</span>';
