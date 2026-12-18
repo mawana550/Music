@@ -35,7 +35,7 @@ async function pick(t) {
   let n = { song: t.title, art: t.ch || '' };
   try { n = names(t); } catch (e) {}
   const want = toks(n.song), who = toks(n.art), artist = n.art || (t.ch || '').replace(/ - Topic$/i, '');
-  const j = await withTimeout(yt('search?part=snippet&type=video&videoEmbeddable=true&maxResults=10&q=' + encodeURIComponent((artist + ' ' + n.song + ' official video').trim())), 5000);
+  const j = await withTimeout(yt('search?part=snippet&type=video&videoEmbeddable=true&maxResults=10&q=' + encodeURIComponent((artist + ' ' + n.song + ' official video').trim())), 8000);
   const c = [];
   (j.items || []).forEach(i => {
     const id = i.id && i.id.videoId, title = dec((i.snippet && i.snippet.title) || ''), ch = dec((i.snippet && i.snippet.channelTitle) || ''), desc = dec((i.snippet && i.snippet.description) || '');
@@ -80,7 +80,7 @@ function official(t) {                                            /* -> Promise<
 
 /* BACKGROUND PREFETCH: in video mode, look up the official videos of the current song and the next few BEFORE they are needed,
    so when a song starts it already goes straight to its video (no audio first, then a switch). Results are cached on the phone. */
-const AHEAD = 4;
+const AHEAD = 6;
 let pfBusy = false;
 async function prefetch() {
   if (pfBusy || !vidMode()) return;
@@ -93,7 +93,7 @@ async function prefetch() {
     }
   } finally { pfBusy = false; }
 }
-setInterval(prefetch, 4000);                                    /* also catches songs added or reordered in the queue */
+setInterval(prefetch, 2000);                                    /* also catches songs added or reordered in the queue */
 
 /* put the current song's deck on the right source for the current mode */
 let busyT = 0;
