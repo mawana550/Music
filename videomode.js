@@ -112,6 +112,7 @@ async function reconcile() {
     let need;                                                     /* does this deck play the wrong thing for this mode? */
     if (video) need = p.__cat || (window.vidAlias[t.id] && now && now !== window.vidAlias[t.id]);
     else need = (!p.__cat && m && m.url && !window.catalogPlayer.bad.has(t.id)) || (!p.__cat && window.vidAlias[t.id] && now === window.vidAlias[t.id]);
+    if (!video && !p.__cat) need = false;                        /* going to audio while the video already plays: keep playing, no reload */
     if (!need) return;
     let pos = 0; try { pos = p.getCurrentTime() || 0; } catch (e) {}
     const wasPaused = paused;
