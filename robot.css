@@ -117,3 +117,23 @@ body.noflow #rbot,body.manual-open #rbot{display:none}
 /* battery: nothing moves while the page is hidden, the lights are off, or the person asks for less motion */
 #rbot.rb-off *,body[data-lights="0"] #rbot .rb-aura,body.still #rbot *{animation-play-state:paused!important}
 @media (prefers-reduced-motion:reduce){#rbot .rb-fig,#rbot .rb-hs,#rbot .rb-hn,#rbot .rb-aL,#rbot .rb-aR,#rbot .rb-aura,#rbot .rb-glow,#rbot .rb-wheel i{animation:none!important}}
+
+
+/* ---- v2: no visible boxes around the DJ ----
+   The robot is built from stacked pictures (body, arms, head). Each picture is a rectangle, and when an arm or the head turns, the edge of its
+   rectangle (plus the filter / blend layers on TVs and older browsers) shows as thin outlines. These rules remove that:
+   every layer is trimmed a hair inside its edge, has no border / outline / shadow of its own, and the heavy filters are gone. */
+#rbot,#rbot *{border:0;outline:0;box-shadow:none;-webkit-tap-highlight-color:transparent}
+#rbot:focus-visible{outline:0}
+#rbot .rb-l{border:0;outline:0;background:none;box-shadow:none;clip-path:inset(1.4%);-webkit-clip-path:inset(1.4%);image-rendering:auto;
+  -webkit-backface-visibility:hidden;backface-visibility:hidden}
+#rbot .rb-stage{filter:none!important;-webkit-filter:none!important}
+#rbot .rb-fig,#rbot .rb-hs,#rbot .rb-hn,#rbot .rb-aL,#rbot .rb-aR{will-change:auto;overflow:visible;background:none}
+#rbot .rb-aura{display:none}
+#rbot .rb-glow,#rbot .rb-wheel i{mix-blend-mode:normal}
+#rbot .rb-glow{opacity:.55}
+/* the speech bubble keeps its own look */
+#rbot .rb-say{box-shadow:0 14px 30px -10px rgba(0,0,0,.7),0 0 0 3px var(--c1,#ff3d81)}
+#rbot .rb-say input{border:2px solid #d9c9e6}
+#rbot .rb-say input:focus{border-color:var(--c1,#ff3d81)}
+#rbot .rb-say button{border:0}
