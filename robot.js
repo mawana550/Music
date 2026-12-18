@@ -139,6 +139,9 @@ function tick() {
 }
 const st_ = () => { try { return st[active] || 0; } catch (e) { return 0; } };           /* the song's start second (app.js `st`) */
 setInterval(tick, 1000);
+/* DJ off (plain player): the robot stands still, a single still picture with no movement */
+const syncStill = () => { try { R.classList.toggle('still', typeof djOn !== 'undefined' && !djOn); } catch (e) {} };
+setInterval(syncStill, 300); syncStill();
 document.addEventListener('visibilitychange', () => R.classList.toggle('rb-off', document.hidden));
 
 /* ------------------------------------------------------------------------------------------------ voice: tap, talk, play */
@@ -211,7 +214,7 @@ function pin() {
       const pos = queue.findIndex((t, i) => i > idx && t.id === id), to = idx + 1 + k;
       if (pos > to) { const [t] = queue.splice(pos, 1); queue.splice(to, 0, t); moved = true; }
     });
-    if (moved) { if (!fading) pre = null; try { render(); } catch (e) {} }
+    if (moved) { if (!fading) pre = null; try { render(); } catch (e) {} try { if (!fading && !pre) warmNext(); } catch (e) {} }
   } catch (e) {}
 }
 window.__pinNext = pin;                                              /* brain.js calls this right after its own picks */
@@ -230,6 +233,7 @@ function mixIn(list) {
     wants = [t.id].concat(wants.filter(id => id !== t.id));
     if (!fading) pre = null;                                         /* the song prepared as "next" is replaced by the requested one */
     render();
+    try { if (!fading) warmNext(); } catch (e) {}                    /* its video starts loading at once, long before it is shown */
   } catch (e) { try { playNext(list[0]); } catch (x) {} }
 }
 
