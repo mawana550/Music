@@ -137,3 +137,5 @@ body.noflow #rbot,body.manual-open #rbot{display:none}
 #rbot .rb-say input{border:2px solid #d9c9e6}
 #rbot .rb-say input:focus{border-color:var(--c1,#ff3d81)}
 #rbot .rb-say button{border:0}
+
+#rbot .rb-mic{display:none!important}
