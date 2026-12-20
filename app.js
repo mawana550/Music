@@ -858,8 +858,11 @@ async function radioPool(seed,m,ext){
 }
 
 let radioSeed=null;
+/* every song this radio has already queued or played: the refill never brings one of them back */
+let radioHist=new Set();
+const radioKey=t=>{try{return window.normSeed?normSeed(t).key:t.id}catch(e){return t.id}};
 async function startRadio(seed,i=-1){
-  radioSeed=seed;busy('Building radio…');$('home').classList.remove('open');
+  radioSeed=seed;radioHist=new Set([seed.id]);busy('Building radio…');$('home').classList.remove('open');
   const rest=await radioPool(seed,await meta1(seed),false);
   if(!rest.length)return busy('Could not find similar songs. Try again.');
   const keep=running&&i>=0&&i===idx&&!fading;
@@ -871,15 +874,20 @@ let extN=0;
 async function extendRadio(){
   extending=true;extAt=Date.now();
   try{
-    const have=new Set(queue.map(t=>t.id)),cur=queue[idx],last=queue[queue.length-1];
-    /* the song playing now first (the radio follows where it has drifted to), every third time the radio's own seed (so it does not wander off), then the last song in the list: the next one is tried when a seed has nothing new left */
-    const seeds=[extN++%3===2?(radioSeed||cur):cur,radioSeed,cur,last].filter((s,i,a)=>s&&a.indexOf(s)===i);
+    /* already played or queued: this radio's own history, the whole queue (played songs stay in it), and the app's listening history */
+    let recent=[];try{recent=(JSON.parse(localStorage.getItem('adjRecent'))||[]).map(r=>r&&r.id).filter(Boolean)}catch(e){}
+    const have=new Set([...queue.map(t=>t.id),...radioHist,...recent]),keys=new Set(queue.map(radioKey));
+    const isNew=t=>t&&!have.has(t.id)&&!keys.has(radioKey(t));
+    /* the FIRST song of the radio is the anchor: more songs are always similar to it, so the radio does not drift away from where it started.
+       Only if that finds nothing new do we try the next songs from the start of the list (never the last / current one first). */
+    const anchor=radioSeed||queue[0];
+    const seeds=[anchor,anchor,...queue.slice(1,4)].filter(Boolean);
     let fresh=[];
     for(const seed of seeds){
-      try{fresh=(await radioPool(seed,await meta1(seed),true)).filter(t=>!have.has(t.id))}catch(e){fresh=[]}
+      try{fresh=(await radioPool(seed,await meta1(seed),true)).filter(isNew)}catch(e){fresh=[]}
       if(fresh.length>=3)break;
     }
-    fresh.forEach(t=>{have.add(t.id);queue.push(t)});
+    fresh.forEach(t=>{have.add(t.id);keys.add(radioKey(t));radioHist.add(t.id);queue.push(t)});
     if(fresh.length)render();
   }catch(e){}finally{extending=false}
 }
