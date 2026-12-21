@@ -358,36 +358,44 @@ function ensureFx(){if(fxState||typeof AC==='undefined'||!AC)return;fxState=1;li
    VARIETY RULE: every mix gets a different effect. The score only says which effects FIT; the choice among the fitting ones is a weighted random draw, and an effect
    played recently is never drawn again until most of the others have had a turn. (Before, the best score won every time, so one effect played on every mix.) */
 const RECENT_MAX=8;
-function recentWindow(n){return Math.max(1,Math.min(RECENT_MAX,n-3))}
-function pickEffect(ctx){
-  const alive=new Set(pads.map(p=>'pad:'+p.id));                      /* an effect you deleted is never played */
-  const all=Object.values(FXP).filter(x=>x&&x.kind&&(x.src!=='pad'||alive.has(x.id)));if(!all.length)return null;
-  const hasDrop=ctx.drop!=null&&ctx.drop>.25*ctx.F&&ctx.drop<=ctx.F+.8;
-  const scored=all.map(x=>{
-    let s=0;const k=x.kind;
-    if(hasDrop)s=k==='riser'?1:(k==='hit'?.75:(k==='sweep'?.4:(k==='voice'?.15:.1)));
-    else if(ctx.dE<-.25)s=k==='down'?1:(k==='sweep'?.6:(k==='hit'?.12:.2));
-    else if(ctx.eOut>.85&&ctx.eIn>.85)s=k==='rhythm'?(ctx.matched?.8:.2):(k==='sweep'?.6:(k==='hit'?.55:(k==='voice'?.4:.3)));
-    else s=k==='sweep'?.7:(k==='hit'?.45:(k==='voice'?.4:(k==='rhythm'?.35:.3)));
-    if(!ctx.matched&&ctx.gap>.07){if(k==='down'||k==='sweep'||k==='riser')s+=.25;if(k==='rhythm')s-=.5}
-    if(x.src==='pad'&&x.dur>ctx.F*.8)s-=.5;
-    if(k==='voice'&&!ctx.matched)s-=.3;
-    if(k==='hit'&&x.bright>.8)s-=.15;                                   /* hats alone are too small to be "the" effect */
-    if(x.src==='pad'&&x.pad&&x.pad.s==='file')s+=.3;                     /* sounds you added yourself are favoured, but no longer play on every single mix */
-    return{x,s};
-  });
-  /* never repeat what just played: the more effects there are, the longer the memory */
-  const win=recentWindow(scored.length),banned=new Set(recent.slice(0,win));
-  let pool=scored.filter(c=>!banned.has(c.x.id));
-  if(!pool.length)pool=scored.filter(c=>c.x.id!==recent[0]);
-  if(!pool.length)pool=scored;
-  /* weighted draw among the effects that fit (within .45 of the best fit); a worse fit still has a small chance, so the DJ does not become predictable */
-  const top=Math.max(...pool.map(c=>c.s));
-  const w=pool.map(c=>Math.exp((c.s-top)*3.5)+.02);
-  let r=Math.random()*w.reduce((a,b)=>a+b,0),pick=pool[pool.length-1];
-  for(let i=0;i<pool.length;i++){r-=w[i];if(r<=0){pick=pool[i];break}}
-  return pick.x;
+/* ROTATION: every effect (the built-in sounds, your clips Wahala / Okayyy / Fire baby / Are you serious, and all the transition sounds) sits in a shuffled bag.
+   Each mix takes the next effect out of the bag, so ALL of them get played, and none repeats until the whole bag has been used. The "fit" score only
+   chooses among the next few effects in the bag; it can no longer decide that nothing fits or that one effect is "best" every time. */
+let bag=[];
+function allEffectIds(){const ids=[];KITS.forEach(k=>ids.push('kit:'+k));pads.forEach(p=>ids.push('pad:'+p.id));return ids}
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a}
+function profileOf(id){
+  if(FXP[id])return FXP[id];
+  if(id.startsWith('kit:')){const k=id.slice(4);return Object.assign({id,src:'kit',name:k},KITSTATIC[k]||{kind:'sweep',hit:.5})}
+  const p=pads.find(q=>'pad:'+q.id===id);if(!p)return null;
+  if(p.s==='file'||p.s==='url')return{id,src:'pad',pad:p,name:p.n,kind:'voice',dur:1,peak:.3,hit:.3,bright:.35};
+  return Object.assign({id,src:'pad',pad:p,name:p.n},STATIC[p.s]||{kind:'hit',dur:.5,peak:.05,hit:.1});
 }
+function refillBag(){
+  const alive=new Set(allEffectIds());
+  bag=bag.filter(id=>alive.has(id));
+  if(bag.length)return;
+  bag=shuffle([...alive]);
+  if(bag.length>1&&bag[0]===recent[0]){const j=1+(Math.random()*(bag.length-1)|0);[bag[0],bag[j]]=[bag[j],bag[0]]}   /* never the same one twice in a row */
+}
+function fitScore(x,ctx){
+  let s=0;const k=x.kind;
+  const hasDrop=ctx.drop!=null&&ctx.drop>.25*ctx.F&&ctx.drop<=ctx.F+.8;
+  if(hasDrop)s=k==='riser'?1:(k==='hit'?.75:(k==='sweep'?.5:.4));
+  else if(ctx.dE<-.25)s=k==='down'?1:(k==='sweep'?.6:.4);
+  else s=k==='sweep'?.7:(k==='riser'?.55:(k==='voice'?.6:(k==='hit'?.5:.45)));
+  return s+Math.random()*.4;
+}
+/* tried: ids that could not play this time (e.g. a clip still decoding); they stay in the bag for the next mix */
+function pickEffect(ctx,tried){
+  refillBag();
+  const cands=bag.filter(id=>!(tried&&tried.has(id))).slice(0,3).map(profileOf).filter(Boolean);
+  if(!cands.length)return null;
+  let best=cands[0],bs=-1;
+  cands.forEach(x=>{const s=fitScore(x,ctx);if(s>bs){bs=s;best=x}});
+  return best;
+}
+function commitEffect(x){const i=bag.indexOf(x.id);if(i>=0)bag.splice(i,1)}
 
 /* play one effect so that its "hit" lands at tHit seconds from now (audio clock, exact even with the screen off). Returns false when nothing could be played. */
 const FXGAIN=1.3;                                                     /* effects sit clearly on top of the music */
@@ -404,7 +412,7 @@ function playEffect(x,tHit,F){
   }
   const p=x.pad,hit=AC.createGain();hit.gain.value=(p.v==null?1:p.v)*FXGAIN;hit.connect(mg);
   if(p.s==='file'||p.s==='url'){
-    const b=cache[p.id];if(!b)return false;                            /* clip not decoded (yet): the caller plays a built-in sound instead */
+    const b=cache[p.id];if(!b){try{loadClip(p).then(r=>{cache[p.id]=r}).catch(()=>{})}catch(e){}return false}   /* clip not decoded yet: start decoding, the caller tries the next effect */
     const s=AC.createBufferSource();s.buffer=b;s.connect(hit);s.start(t0+Math.max(0,tHit-(x.peak||0)));return true;
   }
   OUT=hit;
@@ -514,16 +522,17 @@ function startMix(x){
       const eOut=ro?eAt(ro,cOut):.8,eIn=ri?eAt(ri,cI+F*rate):.8,dE=eIn-eOut;
       const ctx={F,drop,dE,eOut,eIn,matched:!!info.sync,gap:gO&&gI?Math.abs(Math.log(ro.bpm/ri.bpm)):0};
       try{ensureFx()}catch(e){}
-      const fx=pickEffect(ctx);
       let tHit;
       if(drop!=null&&drop>.25*F&&drop<=F+.8)tHit=drop;
       else if(gO){const bl=240/ro.bpm;let best=F*.5;for(let k=0;k<64;k++){const tt=ro.a+k*bl-cOut;if(tt>F*.3){best=tt;break}}tHit=Math.min(best,F*.9)}
       else tHit=F*.5;
       tHit=Math.max(.2,tHit);
-      let played=false;
-      if(fx){
+      x.__fxDone=1;let played=false;const tried=new Set();
+      for(let n=0;n<8&&!played;n++){
+        const fx=pickEffect(ctx,tried);if(!fx)break;
         try{played=playEffect(fx,tHit,F)}catch(e){played=false}
-        if(played){recent.unshift(fx.id);recent.length=Math.min(recent.length,RECENT_MAX);info.fx=fx}
+        if(played){commitEffect(fx);recent.unshift(fx.id);recent.length=Math.min(recent.length,RECENT_MAX);info.fx=fx}
+        else tried.add(fx.id);
       }
       if(!played){const nm=fallbackEffect(F,tHit);if(nm){info.fx={name:nm,id:'kit:'+nm};recent.unshift('kit:'+nm);recent.length=Math.min(recent.length,RECENT_MAX)}}
     }catch(e){}
@@ -543,7 +552,10 @@ function startMix(x){
 const _fe=window.fadeEffects;
 window.fadeEffects=function(x){
   if(x&&x.m==='blend'&&(on('mixBeat')||on('mixFx'))){
-    try{startMix(x);if(on('mixFx'))return}catch(e){}
+    try{startMix(x);if(on('mixFx'))return}catch(e){
+      /* the beat logic failed: the mix must still get its sound effect */
+      if(on('mixFx')&&!x.__fxDone){try{x.__fxDone=1;x.sfxDone=1;const nm=fallbackEffect(x.f||8,(x.f||8)*.5);if(nm)recent.unshift('kit:'+nm)}catch(e2){}}
+    }
   }
   return _fe.apply(this,arguments);
 };
