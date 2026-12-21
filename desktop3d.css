@@ -1,25 +1,25 @@
 /* desktop3d.css: the 3D glass look for the laptop and TV screens (wider than 900 px). Loads after desktop.css and robot.css and only restyles; nothing moves or disappears.
-   Dark teal glass panels with raised edges, cyan light and soft shadows. Nothing tilts or follows the mouse, so it stays light and fast.
+   Dark glass panels with raised edges, light and soft shadows. All colours follow the playing song's colour (--h from app.js), like the main interface. Nothing tilts or follows the mouse, so it stays light and fast.
    desktop3d.js adds body.d3 (when 3D is on in Settings).
    Phones keep their own layout. */
 
 @media (min-width:901px) and (pointer:fine), (min-width:1280px) and (pointer:none){
 
   body.d3{
-    --rim:120,232,255;            /* cyan edge light */
-    --vio:150,110,255;            /* violet glow, bottom right */
-    --glass1:rgba(22,58,74,.62);
-    --glass2:rgba(10,26,38,.78);
-    --edge:rgba(8,24,34,.96);     /* the thickness of a slab */
+    --rim:var(--h) 92% 66%;       /* edge light: follows the song colour */
+    --vio:calc(var(--h) + 150) 90% 68%;   /* second glow, bottom right: a partner colour */
+    --glass1:hsl(var(--h) 55% 22% / .62);
+    --glass2:hsl(var(--h) 55% 11% / .78);
+    --edge:hsl(var(--h) 60% 8% / .96);     /* the thickness of a slab */
   }
 
   /* ---------- the room: deep teal light, violet corner ---------- */
-  body.d3 #amb{background:radial-gradient(110% 80% at 50% 0%,#1d5668 0%,#0b2330 46%,#050d15 78%)}
-  body.d3 #amb .b1{background:rgb(var(--rim));opacity:.22}
-  body.d3 #amb .b2{background:rgb(var(--vio));opacity:.32}
-  body.d3 #amb .b3{background:#2fb6a8;opacity:.16}
-  body.d3 #amb .beam.l{background:linear-gradient(rgba(var(--rim),.9),transparent 75%)}
-  body.d3 #amb .beam.r{background:linear-gradient(rgba(var(--vio),.9),transparent 75%)}
+  body.d3 #amb{background:radial-gradient(110% 80% at 50% 0%,hsl(var(--h) 50% 26%) 0%,hsl(var(--h) 55% 13%) 46%,hsl(var(--h) 60% 6%) 78%)}
+  body.d3 #amb .b1{background:hsl(var(--rim));opacity:.22}
+  body.d3 #amb .b2{background:hsl(var(--vio));opacity:.32}
+  body.d3 #amb .b3{background:hsl(calc(var(--h) + 75) 65% 50%);opacity:.16}
+  body.d3 #amb .beam.l{background:linear-gradient(hsl(var(--rim) / .9),transparent 75%)}
+  body.d3 #amb .beam.r{background:linear-gradient(hsl(var(--vio) / .9),transparent 75%)}
 
   /* ---------- no tilt: the layout stays flat and fast, depth comes from light and shadow ---------- */
   body.d3 #app,body.d3 #main,body.d3 #sidew{transform:none;transform-style:flat}
@@ -27,78 +27,78 @@
   /* ---------- glass panels ---------- */
   body.d3 #side,body.d3 #side:hover,body.d3 #dock,body.d3 #dock:hover{
     background:linear-gradient(155deg,var(--glass1),var(--glass2));
-    border:1px solid rgba(var(--rim),.38);
+    border:1px solid hsl(var(--rim) / .38);
     box-shadow:
-      inset 0 1px 0 rgba(255,255,255,.28),inset 0 0 40px -18px rgba(var(--rim),.55),
+      inset 0 1px 0 rgba(255,255,255,.28),inset 0 0 40px -18px hsl(var(--rim) / .55),
       0 7px 0 -1px var(--edge),                                   /* slab thickness */
-      0 40px 60px -26px rgba(0,0,0,.95),0 0 46px -12px rgba(var(--rim),.45)}
+      0 40px 60px -26px rgba(0,0,0,.95),0 0 46px -12px hsl(var(--rim) / .45)}
   body.d3 #side,body.d3 #side:hover{transform:none!important;border-radius:26px;padding:18px 14px 14px 18px}
-  body.d3 #dock,body.d3 #dock:hover{transform:none!important;border-radius:999px;padding:12px 26px;background:linear-gradient(180deg,rgba(26,66,84,.72),rgba(9,24,34,.86))}
+  body.d3 #dock,body.d3 #dock:hover{transform:none!important;border-radius:999px;padding:12px 26px;background:linear-gradient(180deg,hsl(var(--h) 52% 24% / .72),hsl(var(--h) 58% 11% / .86))}
   body.d3 #side::before,body.d3 #side::after{display:none!important}
-  body.d3 #side .shead h3{font-size:18px;font-weight:700;letter-spacing:0;text-transform:none;opacity:1;color:#fff;text-shadow:0 0 18px rgba(var(--rim),.5)}
+  body.d3 #side .shead h3{font-size:18px;font-weight:700;letter-spacing:0;text-transform:none;opacity:1;color:#fff;text-shadow:0 0 18px hsl(var(--rim) / .5)}
   body.d3 #hdrCount{opacity:.65}
 
   /* Up next: every song is a small raised tile, the playing one glows */
   body.d3 #list{padding:4px 6px 8px 0}
   body.d3 #list li{margin:7px 0;padding:9px 12px;border-radius:15px;
     background:linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,.04));
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 4px 0 -1px rgba(4,16,24,.9),0 10px 16px -8px rgba(0,0,0,.8);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 4px 0 -1px hsl(var(--h) 60% 6% / .9),0 10px 16px -8px rgba(0,0,0,.8);
     transition:transform .2s,box-shadow .2s,background .2s}
   body.d3 #list li:hover{transform:translateX(4px)!important;background:linear-gradient(180deg,rgba(255,255,255,.2),rgba(255,255,255,.07))}
-  body.d3 #list li.on{background:linear-gradient(90deg,rgba(var(--rim),.32),rgba(var(--rim),.1));box-shadow:inset 0 0 0 1.5px rgba(var(--rim),.95),0 0 26px -2px rgba(var(--rim),.65),0 4px 0 -1px rgba(4,16,24,.9)}
+  body.d3 #list li.on{background:linear-gradient(90deg,hsl(var(--rim) / .32),hsl(var(--rim) / .1));box-shadow:inset 0 0 0 1.5px hsl(var(--rim) / .95),0 0 26px -2px hsl(var(--rim) / .65),0 4px 0 -1px hsl(var(--h) 60% 6% / .9)}
   body.d3 #list li.on::after{content:"";flex:none;width:22px;height:18px;margin-left:4px;
-    background:linear-gradient(90deg,rgb(var(--rim)) 0 3px,transparent 3px 6px,rgb(var(--rim)) 6px 9px,transparent 9px 12px,rgb(var(--rim)) 12px 15px,transparent 15px 18px,rgb(var(--rim)) 18px 21px,transparent 21px);
+    background:linear-gradient(90deg,hsl(var(--rim)) 0 3px,transparent 3px 6px,hsl(var(--rim)) 6px 9px,transparent 9px 12px,hsl(var(--rim)) 12px 15px,transparent 15px 18px,hsl(var(--rim)) 18px 21px,transparent 21px);
     -webkit-mask:linear-gradient(#000 0 0);mask:linear-gradient(#000 0 0);transform-origin:50% 100%;animation:d3eq 1s ease-in-out infinite alternate}
   @keyframes d3eq{from{transform:scaleY(.35)}to{transform:scaleY(1)}}
   body.d3 #list li img{border-radius:10px;box-shadow:0 4px 10px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.18)}
 
   /* ---------- the video / cover stage: a thick frame of cyan light ---------- */
   body.d3 #box{border-radius:30px}
-  body.d3 #box .ring{inset:-4px;border-radius:33px;background:rgba(var(--rim),.25);opacity:1}
-  body.d3 #box .ring i,body.d3 #box .halo i{background:conic-gradient(rgb(var(--rim)),rgba(255,255,255,.9) 8%,transparent 20%,rgb(var(--vio)) 40%,transparent 56%,rgb(var(--rim)) 72%,rgba(255,255,255,.85) 80%,transparent 90%,rgb(var(--rim)))}
+  body.d3 #box .ring{inset:-4px;border-radius:33px;background:hsl(var(--rim) / .25);opacity:1}
+  body.d3 #box .ring i,body.d3 #box .halo i{background:conic-gradient(hsl(var(--rim)),rgba(255,255,255,.9) 8%,transparent 20%,hsl(var(--vio)) 40%,transparent 56%,hsl(var(--rim)) 72%,rgba(255,255,255,.85) 80%,transparent 90%,hsl(var(--rim)))}
   body.d3 #box .halo{inset:-14px;opacity:.7;filter:blur(34px)}
   body.d3 #box .inner{border-radius:30px;box-shadow:0 0 0 1px rgba(255,255,255,.2)}
-  body.d3 #edge{box-shadow:inset 0 0 80px -14px rgba(var(--rim),.7),inset 0 0 0 1px rgba(255,255,255,.14),inset 0 2px 0 rgba(255,255,255,.2)}
+  body.d3 #edge{box-shadow:inset 0 0 80px -14px hsl(var(--rim) / .7),inset 0 0 0 1px rgba(255,255,255,.14),inset 0 2px 0 rgba(255,255,255,.2)}
   body.d3 #box::after{content:"";position:absolute;left:6%;right:6%;bottom:-34px;height:30px;border-radius:50%;z-index:-1;pointer-events:none;
-    background:radial-gradient(ellipse at 50% 50%,rgba(var(--rim),.45),transparent 70%);filter:blur(10px)}       /* light on the floor */
-    body.d3 .boxctl button,body.d3 .vchip{background:rgba(8,26,38,.7);border:1px solid rgba(var(--rim),.45);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 4px 0 -1px rgba(4,16,24,.9)}
-  body.d3 .boxctl button.on{background:rgb(var(--rim));color:#04121a}
-  body.d3 #pcov{box-shadow:0 0 0 1px rgba(var(--rim),.45),0 36px 60px -10px rgba(0,0,0,.8),0 0 110px -10px rgba(var(--rim),.7)}
+    background:radial-gradient(ellipse at 50% 50%,hsl(var(--rim) / .45),transparent 70%);filter:blur(10px)}       /* light on the floor */
+    body.d3 .boxctl button,body.d3 .vchip{background:hsl(var(--h) 55% 12% / .7);border:1px solid hsl(var(--rim) / .45);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 4px 0 -1px hsl(var(--h) 60% 6% / .9)}
+  body.d3 .boxctl button.on{background:hsl(var(--rim));color:hsl(var(--h) 70% 6%)}
+  body.d3 #pcov{box-shadow:0 0 0 1px hsl(var(--rim) / .45),0 36px 60px -10px rgba(0,0,0,.8),0 0 110px -10px hsl(var(--rim) / .7)}
 
   /* ---------- the album shelf: cover-flow on a glass platform, covers reflected below ---------- */
     body.d3 #fstage{perspective:1100px;perspective-origin:50% 30%}
   body.d3 #fstage::before{content:"";position:absolute;left:14%;right:14%;bottom:2px;height:34px;border-radius:50%;pointer-events:none;
-    background:linear-gradient(180deg,rgba(var(--rim),.3),rgba(var(--vio),.12));border:1px solid rgba(var(--rim),.55);
-    box-shadow:0 0 36px -2px rgba(var(--rim),.6),inset 0 2px 0 rgba(255,255,255,.3);transform:perspective(500px) rotateX(58deg);transform-origin:50% 100%}
+    background:linear-gradient(180deg,hsl(var(--rim) / .3),hsl(var(--vio) / .12));border:1px solid hsl(var(--rim) / .55);
+    box-shadow:0 0 36px -2px hsl(var(--rim) / .6),inset 0 2px 0 rgba(255,255,255,.3);transform:perspective(500px) rotateX(58deg);transform-origin:50% 100%}
   body.d3 .cv{-webkit-box-reflect:below 3px linear-gradient(transparent 62%,rgba(255,255,255,.3))}
-  body.d3 .cv .cov{border:1px solid rgba(255,255,255,.3);box-shadow:0 14px 28px rgba(0,0,0,.65),0 0 0 1px rgba(var(--rim),.12)}
-  body.d3 .cv.now .cov{box-shadow:0 0 0 2px rgb(var(--rim)),0 0 46px 4px rgba(var(--rim),.85),0 16px 30px rgba(0,0,0,.7)}
-  body.d3 #ftitle{color:#fff;text-shadow:0 0 16px rgba(var(--rim),.6)}
-  body.d3 #fcap button{background:rgba(8,26,38,.7);border:1px solid rgba(var(--rim),.45);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 4px 0 -1px rgba(4,16,24,.9)}
-  body.d3 #fcap #fplay{background:linear-gradient(135deg,rgb(var(--rim)),rgb(var(--vio)));color:#04121a;border-color:transparent}
+  body.d3 .cv .cov{border:1px solid rgba(255,255,255,.3);box-shadow:0 14px 28px rgba(0,0,0,.65),0 0 0 1px hsl(var(--rim) / .12)}
+  body.d3 .cv.now .cov{box-shadow:0 0 0 2px hsl(var(--rim)),0 0 46px 4px hsl(var(--rim) / .85),0 16px 30px rgba(0,0,0,.7)}
+  body.d3 #ftitle{color:#fff;text-shadow:0 0 16px hsl(var(--rim) / .6)}
+  body.d3 #fcap button{background:hsl(var(--h) 55% 12% / .7);border:1px solid hsl(var(--rim) / .45);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 4px 0 -1px hsl(var(--h) 60% 6% / .9)}
+  body.d3 #fcap #fplay{background:linear-gradient(135deg,hsl(var(--rim)),hsl(var(--vio)));color:hsl(var(--h) 70% 6%);border-color:transparent}
 
   /* the DJ robot and the Discover key stand on the shelf, a little in front */
-    body.d3 #rbot .rb-stage{filter:drop-shadow(0 18px 20px rgba(0,0,0,.65)) drop-shadow(0 0 22px rgba(var(--rim),.35))}
-    body.d3 #dscOrb::after{color:#fff;text-shadow:0 0 14px rgba(var(--rim),.8)}
+    body.d3 #rbot .rb-stage{filter:drop-shadow(0 18px 20px rgba(0,0,0,.65)) drop-shadow(0 0 22px hsl(var(--rim) / .35))}
+    body.d3 #dscOrb::after{color:#fff;text-shadow:0 0 14px hsl(var(--rim) / .8)}
 
   /* ---------- the player bar: a glass pill with a glowing play disc ---------- */
-  body.d3 #art{border-radius:14px;box-shadow:0 0 0 1px rgba(var(--rim),.5),0 8px 18px rgba(0,0,0,.6),0 0 24px -4px rgba(var(--rim),.7)}
-  body.d3 #pp{background:radial-gradient(circle at 35% 28%,#c8f7ff,rgb(var(--rim)) 45%,#2a8fb0);color:#04121a;
-    box-shadow:inset 0 2px 0 rgba(255,255,255,.7),inset 0 -4px 8px rgba(0,60,90,.35),0 5px 0 -1px #0a3a50,0 0 34px 2px rgba(var(--rim),.85)}
-  body.d3 #pp:active{transform:translateY(3px);box-shadow:inset 0 2px 0 rgba(255,255,255,.7),0 1px 0 -1px #0a3a50,0 0 24px rgba(var(--rim),.8)}
+  body.d3 #art{border-radius:14px;box-shadow:0 0 0 1px hsl(var(--rim) / .5),0 8px 18px rgba(0,0,0,.6),0 0 24px -4px hsl(var(--rim) / .7)}
+  body.d3 #pp{background:radial-gradient(circle at 35% 28%,hsl(var(--h) 100% 90%),hsl(var(--rim)) 45%,hsl(var(--h) 60% 40%));color:hsl(var(--h) 70% 6%);
+    box-shadow:inset 0 2px 0 rgba(255,255,255,.7),inset 0 -4px 8px hsl(var(--h) 100% 18% / .35),0 5px 0 -1px hsl(var(--h) 80% 18%),0 0 34px 2px hsl(var(--rim) / .85)}
+  body.d3 #pp:active{transform:translateY(3px);box-shadow:inset 0 2px 0 rgba(255,255,255,.7),0 1px 0 -1px hsl(var(--h) 80% 18%),0 0 24px hsl(var(--rim) / .8)}
   body.d3 .tr .ib,body.d3 #dock #tools .ib:not(#bMode){background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.05));
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 4px 0 -1px rgba(4,16,24,.9),0 8px 12px -6px rgba(0,0,0,.8)}
-  body.d3 .tr .ib:hover,body.d3 #dock #tools .ib:not(#bMode):hover{background:linear-gradient(180deg,rgba(var(--rim),.38),rgba(var(--rim),.12));transform:translateY(-2px)}
-  body.d3 .tr .ib:active,body.d3 #dock #tools .ib:not(#bMode):active{transform:translateY(2px);box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 1px 0 -1px rgba(4,16,24,.9)}
-  body.d3 #dock #tools #bMode{background:linear-gradient(180deg,rgba(255,255,255,.18),rgba(255,255,255,.06));border:1px solid rgba(var(--rim),.5)}
-  body.d3 #dock #tools #bLove.on{background:linear-gradient(135deg,rgb(var(--rim)),rgb(var(--vio)));color:#04121a}
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 4px 0 -1px hsl(var(--h) 60% 6% / .9),0 8px 12px -6px rgba(0,0,0,.8)}
+  body.d3 .tr .ib:hover,body.d3 #dock #tools .ib:not(#bMode):hover{background:linear-gradient(180deg,hsl(var(--rim) / .38),hsl(var(--rim) / .12));transform:translateY(-2px)}
+  body.d3 .tr .ib:active,body.d3 #dock #tools .ib:not(#bMode):active{transform:translateY(2px);box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 1px 0 -1px hsl(var(--h) 60% 6% / .9)}
+  body.d3 #dock #tools #bMode{background:linear-gradient(180deg,rgba(255,255,255,.18),rgba(255,255,255,.06));border:1px solid hsl(var(--rim) / .5)}
+  body.d3 #dock #tools #bLove.on{background:linear-gradient(135deg,hsl(var(--rim)),hsl(var(--vio)));color:hsl(var(--h) 70% 6%)}
   body.d3 .bar{height:8px;background:rgba(0,0,0,.45);box-shadow:inset 0 2px 3px rgba(0,0,0,.6),0 1px 0 rgba(255,255,255,.15)}
-  body.d3 .bar i{background:linear-gradient(90deg,rgb(var(--vio)),rgb(var(--rim)));box-shadow:0 0 14px rgba(var(--rim),.8)}
-  body.d3 .bar b{background:radial-gradient(circle at 35% 30%,#fff,#bff3ff);box-shadow:0 2px 6px rgba(0,0,0,.6),0 0 16px rgb(var(--rim))}
-  body.d3 #gspBtn.on{box-shadow:0 0 18px -2px rgba(var(--rim),.9)}
+  body.d3 .bar i{background:linear-gradient(90deg,hsl(var(--vio)),hsl(var(--rim)));box-shadow:0 0 14px hsl(var(--rim) / .8)}
+  body.d3 .bar b{background:radial-gradient(circle at 35% 30%,#fff,hsl(var(--h) 100% 87%));box-shadow:0 2px 6px rgba(0,0,0,.6),0 0 16px hsl(var(--rim))}
+  body.d3 #gspBtn.on{box-shadow:0 0 18px -2px hsl(var(--rim) / .9)}
 
   /* ---------- panels that open on top: keep them flat and readable ---------- */
-  body.d3 .sheet,body.d3 #moreSheet,body.d3 #dscPanel{background:linear-gradient(160deg,rgba(18,52,68,.97),rgba(8,22,32,.98));border:1px solid rgba(var(--rim),.4)}
+  body.d3 .sheet,body.d3 #moreSheet,body.d3 #dscPanel{background:linear-gradient(160deg,hsl(var(--h) 50% 20% / .97),hsl(var(--h) 55% 10% / .98));border:1px solid hsl(var(--rim) / .4)}
 
   /* ---------- TV / big screens: more room, bigger tiles for a remote ---------- */
   @media (min-width:1700px){
