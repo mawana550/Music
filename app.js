@@ -864,6 +864,7 @@ const radioKey=t=>{try{return window.normSeed?normSeed(t).key:t.id}catch(e){retu
 async function startRadio(seed,i=-1){
   radioSeed=seed;radioHist=new Set([seed.id]);busy('Building radio…');$('home').classList.remove('open');
   const rest=await radioPool(seed,await meta1(seed),false);
+  if(radioSeed!==seed)return;   /* a newer pick replaced this one */
   if(!rest.length)return busy('Could not find similar songs. Try again.');
   const keep=running&&i>=0&&i===idx&&!fading;
   radioOn=true;queue=[seed,...rest];idx=0;pre=null;
@@ -1184,7 +1185,13 @@ function openSheet(id){document.querySelectorAll('.sheet,#side').forEach(x=>x.cl
 $('bDJ').onclick=()=>{djOn=!djOn;pre=null;$('bDJ').classList.toggle('on',djOn);$('bDJ').textContent=$('djs').textContent=djOn?'DJ on':'DJ off';busy(djOn?'Auto DJ on: mixes, effects and intro skipping':'Plain player: full songs with a simple crossfade')};
 $('djs').onclick=()=>$('bDJ').click();
 let RES=[];
-function playNow(t){if(isBanned(t))unbanSong(t);if(!queue.length){queue=[t];idx=0}else{queue.splice(idx+1,0,t);idx++}pre=null;hardStart()}
+function playNow(t){if(isBanned(t))unbanSong(t);if(running){queue.splice(idx+1,0,t);idx++;pre=null;hardStart();return}   /* already playing: place it in the current playlist */
+  queue=[t];idx=0;radioOn=false;pre=null;hardStart();fillFrom(t).catch(()=>{})}   /* first song since opening: it starts a new playlist */
+async function fillFrom(t){
+  radioSeed=t;radioHist=new Set([t.id]);
+  const rest=await radioPool(t,await meta1(t),false),have=new Set(queue.map(x=>x.id));
+  if(radioSeed!==t)return;
+  queue.push(...rest.filter(x=>!have.has(x.id)));radioOn=true;render()}
 function playNext(t){if(isBanned(t))unbanSong(t);if(!queue.length)return playNow(t);queue.splice(idx+1,0,t);pre=null;render();busy('Plays next: '+t.title)}
 function addEnd(t){queue.push(t);render();busy('Added to the queue')}
 $('sgo').onclick=async()=>{
