@@ -232,6 +232,7 @@ const wpick = list => {                                          /* weighted cho
 const ON = () => J('adjNSOff', 0) !== 1;
 function pick(why) { return window.__windowed ? window.__windowed(_pick)(why) : _pick(why); }
 function _pick(why) {
+  if (typeof djOn !== 'undefined' && !djOn) return false;           /* DJ off: the list plays in its own order, nothing is moved */
   if (!ON()) return false;                                         /* switched off in Settings: brain.js's vibePick() runs as before */
   if (typeof radioOn === 'undefined' || !radioOn || !queue.length || idx + 1 >= queue.length) return false;
   const cur = queue[idx]; if (!cur) return false;
