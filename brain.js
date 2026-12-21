@@ -160,6 +160,7 @@ function genreOK(t,cur){                                                    // f
   return true;
 }
 function slotPick(){
+  if(typeof djOn!=='undefined'&&!djOn)return;                            // DJ off: never reorder
   const T=taste(),cur=queue[idx];if(!cur)return;
   for(let i=Math.min(queue.length,idx+12)-1;i>idx;i--)if(((T.tr||{})['yt'+queue[i].id]||0)<=-4)queue.splice(i,1);   // disliked songs still go
   if(idx+1>=queue.length)return;
@@ -193,6 +194,7 @@ function slotPick(){
 }
 // tempo nudge used while locked: only songs that belong to the active mood, never a random outside artist
 function lockedTempo(){
+  if(typeof djOn!=='undefined'&&!djOn)return;                            // DJ off: never reorder
   const nx=queue[idx+1];
   if(!nx||(LK.pick&&nx.id===LK.pick))return;                                // slotPick chose this on purpose: leave it
   const cur=queue[idx],ce=en(cur),cb=bpmEst(cur);
@@ -254,6 +256,7 @@ window.djPickNext=function(){try{smartPick()}catch(e){}try{tempoPick()}catch(e){
 // --- ARTIST SPACING: with the lock OFF the same artist is never played back to back or again within the last 3 songs ---
 const recentArts=()=>{const cur=queue[idx],a=cur?ak(cur).toLowerCase():'';return new Set([a,...B.recent.slice(-3)].filter(Boolean))};
 function spaceArtists(){
+  if(typeof djOn!=='undefined'&&!djOn)return;                            // DJ off: never reorder
   const cur=queue[idx],nx=queue[idx+1];if(!cur||!nx)return;
   const R=recentArts(),ce=en(cur);
   if(!R.has(ak(nx).toLowerCase()))return;                                   // next song is already a different artist
@@ -267,6 +270,7 @@ function spaceArtists(){
 // --- VIBE PICK: the next song for a radio WITHOUT the artist lock. Looks at the next 40 songs and takes the one that fits the playing song best:
 //     energy (a slow song never jumps to a banger), BPM, your taste, the time of day and the artist spacing. The radio list order (hits first) is only a small tie-breaker.
 function vibePick(){
+  if(typeof djOn!=='undefined'&&!djOn)return;                            // DJ off: never reorder
   const cur=queue[idx];if(!cur)return;
   const T=taste(),hr=B.h[bucket()]||{},rec=J('adjRecent',[]).map(r=>r.id),R=recentArts(),ce=en(cur),cb=bpmEst(cur),ck=songKey(cur);
   for(let i=Math.min(queue.length,idx+12)-1;i>idx;i--)if(((T.tr||{})['yt'+queue[i].id]||0)<=-4)queue.splice(i,1);   // songs you disliked still go
@@ -304,6 +308,7 @@ window.__windowed=function(fn){return function(){
 function smartPick(){return window.__windowed(_smartPick)()}
 function _smartPick(){
   LK.pick='';
+  if(typeof djOn!=='undefined'&&!djOn)return;                            // DJ off: the list plays in its own order, nothing is picked or moved
   if(!smartOK||pre||queue.length<3||idx+2>=queue.length)return;
   if(lockLive())return slotPick();                                       // artist lock on: the 10-song slot picker decides
   if(radioOn){if(window.djNext&&window.djNext.pick&&window.djNext.pick())return;return vibePick()}   // radio without a lock: nextsong.js picks first (genre, beat, energy, momentum, feedback); vibePick() is the fallback
