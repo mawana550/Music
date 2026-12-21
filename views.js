@@ -70,6 +70,10 @@ np.onclick = e => {
     bar.append(picker(), set, find); head.after(bar);
   }
 }
+/* in Music the player bar floats over Discover, so it moves out of the page layout and back again */
+const dock = document.getElementById('dock'), spot = document.createComment('dock');
+dock.before(spot);
+const float = on => { if (on) document.body.append(dock); else spot.after(dock); };
 function keep() {
   document.body.style.setProperty('--dockh', (innerHeight - document.getElementById('dock').getBoundingClientRect().top) + 'px');
   if (window.discover && !discover.state.open) discover.open();
@@ -87,6 +91,7 @@ function use(v) {
   try { localStorage.setItem('adjView', v); } catch (e) {}
   if (window.desktop3d) desktop3d[v === 'd3' ? 'on' : 'off']();
   document.body.classList.toggle('mv', v === 'music');
+  float(v === 'music');
   clearInterval(timer);
   if (v === 'music') { openSheet(null); document.getElementById('home').classList.remove('open'); if (window.discover) discover.state.stay = true; keep(); timer = setInterval(keep, 1000); }
   else { np.classList.remove('open'); if (window.discover) { discover.state.stay = false; discover.close(); } }
