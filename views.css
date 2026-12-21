@@ -1,0 +1,20 @@
+#mv{display:none}
+.vpick{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.vpick button.on{background:#fff;color:#111}
+body.mv #app{grid-template-columns:minmax(0,1fr)}
+body.mv #mv{display:block;flex:1;min-height:0;overflow-y:auto;padding:12px}
+body.mv #flow{display:none}
+@media(min-width:901px){body.mv #sidew{display:none}}
+/* the player keeps running, the video box is just not shown */
+body.mv #box:not(.fs){position:fixed!important;left:0;top:0;width:320px!important;height:180px!important;min-height:0;opacity:0;pointer-events:none;z-index:-1}
+.mvbar{display:flex;gap:8px}.mvbar input{flex:1;min-width:0}
+#mv h3{margin:18px 0 10px}
+.mvgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:12px}
+#mv .mvcard{display:flex;flex-direction:column;gap:6px;text-align:left;padding:8px;border-radius:14px;min-width:0}
+.mvcard img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px}
+.mvcard b,.mvcard small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:100%}
+.mvcard small{opacity:.65}
+/* video stays flat: no tilt on click, hover or full screen */
+#box.vid,#box.fs,#box.vid .inner,#box.fs .inner,#box.vid .vwrap,#box.fs .vwrap{transform:none!important;animation:none!important}
+/* the DJ robot stays in front of the full screen video */
+body #box.fs>#rbot{display:block!important;visibility:visible!important;z-index:2147483000}
