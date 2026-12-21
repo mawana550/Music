@@ -74,11 +74,10 @@ function use(v) {
   if (window.desktop3d) desktop3d[v === 'd3' ? 'on' : 'off']();
   document.body.classList.toggle('mv', v === 'music');
   clearInterval(timer);
-  if (v === 'music') { if (window.discover) discover.state.stay = true; keep(); timer = setInterval(keep, 1000); }
+  if (v === 'music') { openSheet(null); document.getElementById('home').classList.remove('open'); if (window.discover) discover.state.stay = true; keep(); timer = setInterval(keep, 1000); }
   else { np.classList.remove('open'); if (window.discover) { discover.state.stay = false; discover.close(); } }
   document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v));
 }
-bar.before(picker());
 const set = document.getElementById('shSet');
 set.querySelector('.row').before(el('h3', '', 'Display'), picker());
 const d3 = document.getElementById('d3on'); if (d3) d3.parentNode.hidden = true;
