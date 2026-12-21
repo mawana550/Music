@@ -15,6 +15,10 @@ Object.keys(cache).forEach(k => { if (cache[k]) window.vidAlias[k] = cache[k]; }
 
 const AUDIOISH = /official audio|\(audio\)|audio only|\|\s*audio|\baudio\b|lyrics?|lyric video|visuali[sz]er|slowed|sped up|\bmp3\b/i;
 const looksAudio = t => !!t && (/ - Topic$/i.test(t.ch || '') || AUDIOISH.test(t.title || '')) && !/official (music )?video|music video/i.test(t.title || '');
+/* A queued copy that is NOT clearly a real music video is searched for a better one: many uploads are just a wallpaper / cover picture with sound,
+   even when the title does not say "audio". Only a VEVO channel or a title that says official video / music video is trusted as it is. */
+const isVideoTitle = t => !!t && (/vevo$/i.test(t.ch || '') || /official\s*(music\s*)?(video|mv|m\/v)|music video|\(official\)\s*video/i.test(t.title || ''));
+const wantsVideo = t => !!t && !isVideoTitle(t);
 const toks = s => String(s || '').toLowerCase().replace(/[\(\[].*?[\)\]]/g, ' ').replace(/[^a-z0-9]+/g, ' ').split(' ').filter(w => w.length > 1 && !/^(official|video|audio|lyrics?|music|hd|new|the|and|ft|feat|by)$/.test(w));
 
 const pend = new Map();
@@ -24,7 +28,7 @@ const vidMode = () => typeof vidOn !== 'undefined' && vidOn;
 function need(id) {
   if (Date.now() < failUntil || !id || (id in cache) || (window.vidAlias && window.vidAlias[id])) return null;
   const t = (typeof queue !== 'undefined' ? queue : []).find(x => x && x.id === id);
-  return t && looksAudio(t) ? t : null;
+  return t && wantsVideo(t) ? t : null;
 }
 /* Finding the official video. STRICT: only a video that vidguard.js trusts (VEVO, the artist's own channel, a label channel, or an "Official Video"
    title on a channel that carries the artist's name) AND whose length fits the song is ever used. Concerts, challenges, dance covers, TikToks, covers
@@ -80,7 +84,7 @@ async function pick(t) {
 }
 function official(t) {                                            /* -> Promise<video id to watch> (the song's own id when it already is a video or none is found) */
   if (!t || !t.id) return Promise.resolve('');
-  if (!looksAudio(t)) return Promise.resolve(t.id);
+  if (!wantsVideo(t)) return Promise.resolve(t.id);
   if (t.id in cache) return Promise.resolve(cache[t.id] || t.id);
   if (Date.now() < failUntil) return Promise.resolve(t.id);
   if (pend.has(t.id)) return pend.get(t.id);
@@ -104,7 +108,7 @@ async function prefetch() {
     for (let k = 0; k <= AHEAD; k++) {
       if (!vidMode() || !queue.length || Date.now() < failUntil) break;
       const t = queue[(idx + k) % queue.length];
-      if (t && t.id && looksAudio(t) && !(t.id in cache)) await official(t);
+      if (t && t.id && wantsVideo(t) && !(t.id in cache)) await official(t);
     }
   } finally { pfBusy = false; }
 }
