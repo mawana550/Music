@@ -259,3 +259,36 @@ button.dsc-play:hover{background:linear-gradient(135deg,var(--c1),var(--c2))!imp
 #vTopL #dscOrb .dsc-lights::before{filter:blur(8px)}#vTopL #dscOrb .dsc-lights::after{filter:blur(10px)}
 #vTopL #dscOrb .o-live{right:-6px;top:-8px;font-size:9px;padding:2px 7px 2px 6px}
 body.noflow #vTopL #dscOrb,body.manual-open #vTopL #dscOrb{display:none!important}
+
+/* ---------- laptop / TV: a smaller Discover window (it used to fill almost the whole screen) ---------- */
+@media(min-width:901px){
+  #dscPanel{width:min(960px,76vw);height:min(600px,72vh);border-radius:24px}
+  .dsc-ring,.dsc-pin{border-radius:24px}
+  .dsc-root{--dw:clamp(104px,8vw,138px);--lw:clamp(190px,15vw,250px);--mw:clamp(112px,9vw,150px)}
+  .dsc-panel .dsc-head{padding:16px 22px 4px}.dsc-panel .dsc-chips{padding:6px 22px 8px}
+  .dsc-panel .dsc-body{padding:2px 22px 18px}.dsc-panel .dsc-note{margin:0 22px 6px}
+  .dsc-ttl h2{font-size:clamp(20px,1.9vw,27px)}
+  .dsc-ttl p{font-size:11px;margin-top:2px}
+  .dsc-root h3{font-size:clamp(14px,1.15vw,17px)}
+  .dsc-sub{font-size:10.5px}.dsc-age,.dsc-stay{font-size:10.5px}
+  .dsc-ib{width:32px;height:32px}.dsc-root svg{width:15px;height:15px}
+  .dsc-chip{padding:6px 12px!important;font-size:12px;gap:5px}
+  .dsc-chips{gap:6px}
+  .dsc-ghost,.dsc-pill{padding:5px 10px!important;font-size:11px}
+  .dsc-shelf{margin-top:12px}
+  .dsc-row{gap:11px;padding:6px 4px 10px}.dsc-row.cols{gap:12px}
+  .dsc-col{width:clamp(236px,19vw,300px);gap:3px}
+  .dsc-card,.dsc-cov,.dsc-lcov{border-radius:12px}
+  .dsc-t{font-size:12px;margin-top:6px}.dsc-a{font-size:10.5px}
+  .dsc-play{width:34px;height:34px;right:7px;bottom:7px}
+  .dsc-rank{font-size:clamp(36px,3.4vw,52px)}
+  .dsc-mood{padding:10px;border-radius:14px}.dsc-mo-l{font-size:clamp(12px,1vw,15px)}
+  .dsc-tr{gap:10px;padding:4px 5px}
+  .dsc-th{width:44px;height:44px;border-radius:8px}
+  .dsc-tm b{font-size:13px}.dsc-tm small{font-size:11px;margin-top:2px}
+  .dsc-ix{font-size:11px;width:22px}
+  .dsc-list.grid{grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:2px 16px}
+  .dsc-row.grid{gap:14px 11px}
+  .dsc-dh{padding:14px;border-radius:18px;gap:10px 14px}
+  .dsc-launch,#dscOrb{--ob:clamp(80px,7vw,108px)}
+}
