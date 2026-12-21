@@ -47,3 +47,37 @@ body.mv #dscPanel{inset:0!important;height:100%!important}
 body.mv #dscBody{padding-bottom:calc(var(--dockh,240px) + 24px)!important}
 body.mv>#dock{position:fixed!important;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom) + 6px);width:auto!important;z-index:40;background:rgba(22,12,22,.42)!important;-webkit-backdrop-filter:blur(14px) saturate(1.5)!important;backdrop-filter:blur(14px) saturate(1.5)!important}
 body.mv:has(#box.fs)>#dock{display:none!important}
+
+/* ---------- laptop / TV: the now-playing screen is a wide "10-foot" layout (it used to be the phone sheet stretched on a TV) ----------
+   Left: the cover, title, artist, progress and the big controls. Right: a glass panel with Up next / Lyrics / Related. */
+@media(min-width:901px){
+  #np.open{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,38%);grid-template-rows:auto minmax(0,1fr) auto auto auto auto auto;
+    grid-template-areas:"hdr tabs" "art list" "ttl list" "sub list" "bar list" "npt list" "ctl list";
+    column-gap:clamp(28px,4vw,72px);overflow:hidden;padding:18px clamp(28px,4.5vw,84px) clamp(22px,4vh,44px);
+    background:radial-gradient(60% 70% at 18% 25%,rgba(150,60,255,.45),transparent 70%),radial-gradient(55% 65% at 85% 90%,rgba(255,60,140,.32),transparent 70%),linear-gradient(160deg,#150a24,#05020a 70%)}
+  #np>header{grid-area:hdr;padding-bottom:6px;justify-content:flex-start;gap:10px;align-self:center}
+  #np>header button{font-size:15px;padding:8px 18px;border-radius:999px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16)}
+  #np>header button:hover{background:rgba(255,255,255,.2)}
+  #np>img{grid-area:art;justify-self:center;align-self:center;width:auto;height:100%;max-height:min(52vh,520px);min-height:0;max-width:100%;aspect-ratio:1;margin:6px 0 14px;border-radius:22px;
+    box-shadow:0 0 0 1px rgba(255,255,255,.18),0 30px 70px -14px rgba(0,0,0,.75),0 0 90px -20px #b04bff}
+  #np>h2{grid-area:ttl;margin:0;font-size:clamp(26px,3.2vw,46px);letter-spacing:-.01em;text-align:left}
+  #np>p{grid-area:sub;margin:2px 0 14px;font-size:clamp(15px,1.5vw,21px)}
+  #np>input{grid-area:bar;align-self:center}
+  #np>.npt{grid-area:npt;font-size:13px;margin-bottom:6px}
+  #np>.npc{grid-area:ctl;justify-content:center;gap:clamp(14px,2vw,34px)}
+  #np .npc button{width:58px;height:58px;display:grid;place-items:center;padding:0;background:rgba(255,255,255,.1)}
+  #np .npc button:hover{background:rgba(255,255,255,.2)}
+  #np .npc [data-a=pp]{width:76px;height:76px;background:#fff;box-shadow:0 0 40px -4px #c46bff}
+  #np .npc .on{background:#7a3cff}
+  /* the right-hand panel */
+  #np>.nptabs{grid-area:tabs;align-self:end;margin:0;justify-content:flex-start;gap:6px;padding:12px 16px 6px;border-radius:22px 22px 0 0;
+    background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);border-bottom:0}
+  #np .nptabs button{padding:8px 16px;border-radius:999px;border:0!important;font-size:15px}
+  #np .nptabs .on{background:#fff;color:#16091f;opacity:1}
+  #np>.nplist{grid-area:list;min-height:0;overflow-y:auto;padding:6px 16px 16px;border-radius:0 0 22px 22px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);border-top:0;
+    scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.3) transparent}
+  #np .nprow{padding:8px 8px;border-radius:12px;font-size:15px}
+  #np .nprow:hover{background:rgba(255,255,255,.12)}
+  #np .nprow img{width:56px;height:56px;border-radius:10px}
+  #np .nprow b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
