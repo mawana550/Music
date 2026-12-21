@@ -160,8 +160,8 @@ function stopListen(silent) {
 
 function typedFallback(msg) {
   stopListen(true); listening = false; R.dataset.state = state();
-  say((msg ? esc(msg) + '<br>' : '') + 'Type a song or artist:' +
-    '<form><input type="text" placeholder="e.g. Sheebah Nkujjukira" aria-label="Song or artist" autocomplete="off" autocapitalize="off"><button type="submit">Play</button></form>', 20000, 3, true);
+  say((msg ? esc(msg) + '<br>' : '') + 'Type a song, or an order:' +
+    '<form><input type="text" placeholder="a song, or: stop Latin music" aria-label="Song or artist" autocomplete="off" autocapitalize="off"><button type="submit">Play</button></form>', 20000, 3, true);
   const f = SAY.querySelector('form'), i = SAY.querySelector('input');
   if (f) f.onsubmit = e => { e.preventDefault(); const v = i.value.trim(); if (!v) return; hide(); handle(v); };
   setTimeout(() => { try { i && i.focus(); } catch (e) {} }, 60);
@@ -238,6 +238,7 @@ function mixIn(list) {
 }
 
 async function handle(text) {
+  const done = window.djCommand && djCommand(String(text)); if (done) { unduck(); return say(esc(done), 6000, 3); }
   const p = parse(text);
   const heard = '<span class="rb-heard">“' + esc(text) + '”</span>';
   try {
