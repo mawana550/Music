@@ -14,7 +14,7 @@ const picker = () => {
 const np = el('div'); np.id = 'np';
 np.innerHTML = `<header><button data-a="close" aria-label="Close">⌄</button><button data-a="video">Video</button></header>
 <img alt=""><h2></h2><p></p><input type="range" min="0" max="1000" value="0" aria-label="Position"><div class="npt"><span>0:00</span><span>0:00</span></div>
-<nav class="npc"><button data-a="shuf" aria-label="Shuffle">🔀</button><button data-a="prev" aria-label="Previous">⏮</button><button data-a="pp" aria-label="Play or pause">⏯</button><button data-a="skip" aria-label="Next">⏭</button><button data-a="rep" aria-label="Repeat this song">🔁</button></nav>
+<nav class="npc"><button data-a="shuf" aria-label="Shuffle"><svg viewBox="0 0 24 24"><path d="M3 7h4l10 10h4M3 17h4L17 7h4M18 4l3 3-3 3M18 14l3 3-3 3"/></svg></button><button data-a="prev" aria-label="Previous">${ICON.prev}</button><button data-a="pp" aria-label="Play or pause">${ICON.play}</button><button data-a="skip" aria-label="Next">${ICON.next}</button><button data-a="rep" aria-label="Repeat this song"><svg viewBox="0 0 24 24"><path d="M4 11V9a3 3 0 013-3h12M16 3l3 3-3 3M20 13v2a3 3 0 01-3 3H5M8 15l-3 3 3 3"/></svg></button></nav>
 <nav class="nptabs"><button data-t="next" class="on">Up next</button><button data-t="lyr">Lyrics</button><button data-t="rel">Related</button></nav><div class="nplist"></div>`;
 document.body.append(np);
 const $n = s => np.querySelector(s), list = $n('.nplist'), seek = $n('input');
@@ -41,6 +41,8 @@ function tick() {
   const t = queue[idx]; if (!np.classList.contains('open') || !t) return;
   if ($n('img').dataset.id !== t.id) { $n('img').src = thumb(t.id); $n('img').dataset.id = t.id; $n('h2').textContent = t.title; $n('p').textContent = t.ch || ''; }
   try { const c = P[active].getCurrentTime() || 0, d = P[active].getDuration() || 0, x = np.querySelectorAll('.npt span'); x[0].textContent = fmt(c); x[1].textContent = fmt(d); if (document.activeElement !== seek) seek.value = d ? c / d * 1000 : 0; } catch (e) {}
+  const playing = String(document.body.classList.contains('still'));
+  const pp = $n('[data-a=pp]'); if (pp.dataset.p !== playing) { pp.dataset.p = playing; pp.innerHTML = playing === 'true' ? ICON.play : ICON.pause; }
   fill(t);
 }
 setInterval(tick, 700);
@@ -59,14 +61,26 @@ np.onclick = e => {
   tick();
 };
 /* Discover is the Music display's main page */
-const extra = (label, fn) => { const b = el('button', 'mvx', label); b.onclick = fn; const h = document.querySelector('.dsc-hr'); if (h) h.prepend(b); };
-extra('Display', () => showHome()); extra('Search', () => openSheet('shFind'));
+/* Settings and the display switch sit at the top of Discover */
+{
+  const head = document.querySelector('.dsc-head');
+  if (head) {
+    const bar = el('div', 'mvtop'), set = el('button', '', '⚙ Settings'), find = el('button', '', 'Search');
+    set.onclick = () => openSheet('shSet'); find.onclick = () => openSheet('shFind');
+    bar.append(picker(), set, find); head.after(bar);
+  }
+}
 function keep() {
   document.body.style.setProperty('--dockh', (innerHeight - document.getElementById('dock').getBoundingClientRect().top) + 'px');
   if (window.discover && !discover.state.open) discover.open();
 }
+/* the one player bar: tap it for the big screen; its list button opens Up next there */
 document.addEventListener('click', e => {
-  if (document.body.classList.contains('mv') && e.target.closest('#card, #dscMini') && !e.target.closest('button')) { np.classList.add('open'); tick(); }
+  if (!document.body.classList.contains('mv') || !e.target.closest('#dock')) return;
+  const list = e.target.closest('#bQ');
+  if (!list && e.target.closest('button, .bar, input, select')) return;
+  if (list) { e.stopPropagation(); tab = 'next'; shown = ''; np.querySelectorAll('[data-t]').forEach(x => x.classList.toggle('on', x.dataset.t === tab)); }
+  if (queue[idx]) { np.classList.add('open'); tick(); }
 }, true);
 let timer;
 function use(v) {
