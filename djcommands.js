@@ -44,16 +44,81 @@ window.djCommand = text => {
     const k = kind(m[1]); if (!blocked.includes(k)) blocked.push(k); save(); sweep();
     return 'No more ' + m[1] + ' music. Say “allow ' + m[1] + '” to bring it back.';
   }
-  if (!/^(play|give)\b/.test(s)) return null;
-  const year = new Date().getFullYear(), y = s.match(/\b(19|20)\d\d\b(?!s)/), dec = s.match(/\b((?:19|20)?\d0)'?s\b/);
-  const style = (s.match(/^(?:play|give)(?: me)?(?: some)? (.+?) (?:music|songs)\b/) || [])[1];
-  const clean = style && !/^(me|some|me some|the|new|latest)$/.test(style) && !/this|decade|year/.test(style) ? style + ' ' : '';
-  let when = '';
-  if (/this year/.test(s) || (y && /songs|music|hits|from|of/.test(s))) when = String(y ? y[0] : year);
-  else if (/this decade/.test(s)) when = Math.floor(year / 10) * 10 + 's';
-  else if (dec) when = dec[1] + 's';
-  if (!when && !clean) return null;
-  playQs([(clean + 'best songs ' + when).trim(), (clean + 'hit songs ' + when).trim()]);
-  return 'Playing ' + clean + (when ? 'songs from ' + when : 'songs') + '.';
+  const r = parseList(s);
+  if (!r) return null;
+  if (r.thisArtist) { try { r.artist = names(queue[idx]).art || queue[idx].ch.replace(/ - Topic|VEVO/i, ''); } catch (e) {} if (!r.artist) return 'Play a song first, then ask for more by that artist.'; }
+  playList(r);
+  return 'Finding ' + label(r) + '…';
+};
+
+const GENRE = /^(afrobeats?|afro ?pop|afro ?swing|afro ?house|afro|amapiano|gengetone|bongo( flava)?|highlife|hip ?hop|rap|uk drill|drill|trap|r ?& ?b|rnb|r and b|dancehall|reggaeton|reggae|gospel|worship|pop|k-?pop|house|edm|rock|jazz|soul|lo-?fi|latin|country|zouk|rumba|lingala|old school|love|party|slow|chill|dance)$/;
+function parseList(text) {
+  const Y = new Date().getFullYear(), D = Math.floor(Y / 10) * 10;
+  let s = text.replace(/^(could you |would you |i want (to hear )?|i need |let me hear |put on )/, 'play ');
+  if (!/^(play|give)\b/.test(s) || / next$/.test(s)) return null;
+  s = s.replace(/^(play|give)( me)?\b/, '').trim();
+  let from = 0, to = 0, m;
+  const take = (rx, a, b) => { const x = s.match(rx); if (!x || from) return; from = a(x); to = b ? b(x) : from; s = s.replace(rx, ' '); };
+  take(/\b(of |from |for |in )?(this|the) year'?s?\b/, () => Y);
+  take(/\b(of |from |for |in )?last year'?s?\b/, () => Y - 1);
+  take(/\b(of |from |for |in )?(this|the) decade'?s?\b/, () => D, () => D + 9);
+  take(/\b(of |from |for |in )?(the )?last decade\b/, () => D - 10, () => D - 1);
+  take(/\b(of |from |for |in )?(the )?(19|20)?(\d0)'?s\b/, x => +((x[3] || (+x[4] <= D % 100 ? '20' : '19')) + x[4]), x => +((x[3] || (+x[4] <= D % 100 ? '20' : '19')) + x[4]) + 9);
+  if (/\b(songs?|music|hits|of|from|in)\b/.test(s)) take(/\b(of |from |in )?((?:19|20)\d\d)\b/, x => +x[2]);
+  const fresh = /\b(latest|newest|new)\b/.test(s);
+  const listy = !!from || /\b(songs|music|hits)\b/.test(s);
+  s = s.replace(/\b(songs?|music|hits|some|the|best|top|latest|newest|new|please|works)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  s = s.replace(/^((of|from|by|for|a) )+/, '').replace(/( (of|from|by|for))+$/, '').trim();
+  if (fresh && !from && (GENRE.test(s) || !s)) from = to = Y;
+  const r = { from, to, style: '', artist: '' };
+  if (/^(this|that|the same) (artist|singer|guy|person|one)$/.test(s)) { r.thisArtist = true; return r; }
+  const by = s.match(/^(.+?) (?:songs )?by (.+)$/);
+  if (by && GENRE.test(by[1])) { r.style = by[1]; r.artist = by[2]; return r; }
+  if (GENRE.test(s)) r.style = s;
+  else if (s) {
+    if (!listy) return null;                                   /* a specific song: the normal request handles it */
+    const g = s.split(' '), last = g[g.length - 1];
+    if (g.length > 1 && GENRE.test(last)) { r.style = last; r.artist = g.slice(0, -1).join(' '); } else r.artist = s;
+  }
+  return r.style || r.artist || r.from ? r : null;
+}
+const label = r => [r.artist, r.style, 'songs', !r.from ? '' : r.from === r.to ? 'from ' + r.from : 'from the ' + r.from + 's'].filter(Boolean).join(' ');
+
+async function playList(r) {
+  const tell = m => { try { window.djRobot.say(m, 6000); } catch (e) {} };
+  try {
+    const who = [r.artist, r.style].filter(Boolean).join(' '), when = !r.from ? [''] : r.from === r.to ? [String(r.from)] : [r.from + 's', String(Math.min(r.to, new Date().getFullYear())), String(r.from + 3)];
+    const qs = when.flatMap(w => [(who + ' ' + w + ' songs').trim(), (who + ' ' + w + ' hits').trim()]).map(q => q.replace(/\s+/g, ' '));
+    const find = window.smartSearch || search;
+    const res = await Promise.all(qs.map(q => find(q, 20).catch(() => [])));
+    const seen = new Set();
+    let list = [];
+    for (let i = 0; i < 20; i++) res.forEach(a => { const t = a[i]; if (t && !seen.has(t.id)) { seen.add(t.id); list.push(t); } });
+    if (r.artist) { const words = r.artist.toLowerCase().split(' '); list = list.filter(t => { const h = (t.title + ' ' + t.ch).toLowerCase(); return words.every(w => h.includes(w)); }); }
+    if (r.from && window.djEra) {                              /* drop songs known to be from other years */
+      try { await djEra.ensure(list.map(t => t.id)); } catch (e) {}
+      const fit = list.filter(t => { const y = djEra.year(t); return y >= r.from && y <= r.to; }), unknown = list.filter(t => djEra.year(t) == null);
+      list = fit.length >= 8 ? fit : fit.concat(unknown);
+    }
+    if (!list.length) return tell('I found no ' + label(r) + '. Try other words.');
+    try { window.djLock && djLock.clear(); } catch (e) {}
+    setQueue(list.slice(0, 40));
+    radioOn = false;                                           /* stay on what was asked for */
+    tell('Playing ' + label(r) + '.');
+  } catch (e) { tell('The search did not work. Try again in a moment.'); }
+}
+
+/* which results should the person choose between? One = sure. Up to three = not sure. */
+window.djChoices = (q, items) => {
+  const n = v => String(v || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[\(\[].*?[\)\]]/g, ' ').replace(/\b(feat|ft)\b.*$/, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const want = n(q).split(' ').filter(w => w && !['by', 'the', 'a', 'song'].includes(w));
+  const parts = t => { const p = t.title.split(/\s[-–]\s/); return { art: n((p.length > 1 ? p[0] : '') + ' ' + String(t.ch || '').replace(/ - Topic|VEVO|Official/ig, '')), name: n(p.length > 1 ? p.slice(1).join(' ') : p[0]) }; };
+  const seen = new Set(), list = [];
+  for (const t of items) { const p = parts(t), k = p.name + '|' + p.art.split(' ')[0]; if (!seen.has(k)) { seen.add(k); list.push({ t, p }); } }
+  const has = (text, w) => (' ' + text + ' ').includes(' ' + w + ' ');
+  const top = list[0].p, all = want.every(w => has(top.name, w) || has(top.art, w));
+  const namedArtist = want.some(w => has(top.art, w) && !has(top.name, w)), namedSong = want.some(w => has(top.name, w));
+  const sure = all && namedSong && (namedArtist || (want.join(' ') === top.name && want.length > 1 && !list.slice(1, 5).some(x => x.p.name === top.name)));
+  return sure ? [list[0].t] : list.slice(0, 3).map(x => x.t);
 };
 })();
