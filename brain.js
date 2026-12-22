@@ -311,46 +311,9 @@ function _smartPick(){
   if(typeof djOn!=='undefined'&&!djOn)return;                            // DJ off: the list plays in its own order, nothing is picked or moved
   if(!smartOK||pre||queue.length<3||idx+2>=queue.length)return;
   if(lockLive())return slotPick();                                       // artist lock on: the 10-song slot picker decides
-  if(radioOn){if(window.djNext&&window.djNext.pick&&window.djNext.pick())return;return vibePick()}   // radio without a lock: nextsong.js picks first (genre, beat, energy, momentum, feedback); vibePick() is the fallback
-  const T=taste(),cur=queue[idx],hr=B.h[bucket()]||{},rec=J('adjRecent',[]).map(r=>r.id),ca=ak(cur);
-  
-  // Get the exact energy and genre of the current song
-  const ce = en(cur); 
-  const curGospel = isGospel(cur);
-  const curAmapiano = isAmapiano(cur);
-
-  // 1. CLEANUP QUEUE: Kick out disliked songs AND songs with the wrong energy/genre
-  for(let i=Math.min(queue.length,idx+9)-1;i>idx;i--){
-    const t = queue[i];
-    const te = en(t);
-    const tGospel = isGospel(t);
-    const tAmapiano = isAmapiano(t);
-    
-    if(((T.tr||{})['yt'+t.id]||0)<=-4 || 
-       (curGospel && !tGospel) ||
-       (curAmapiano && !tAmapiano) ||
-       Math.abs(te - ce) >= 2) {
-        queue.splice(i,1); 
-    }
-  }   
-  
-  // 2. SCORE & PICK: Heavily penalize any temperature jumps
-  let best=-1,bs=-1e9;
-  for(let i=idx+1;i<Math.min(queue.length,idx+9);i++){
-    const t=queue[i],a=ak(t);let s=score(T,t);
-    const te = en(t);
-    
-    // Temperature Lock Penalties
-    if (Math.abs(te - ce) >= 2) s -= 9999; 
-    if (Math.abs(te - ce) === 1) s -= 50; 
-
-    s+=Math.min(3,(hr[a]||0)*.4);                                         
-    if(same(a,ca))s-=4;else if(a&&B.recent.slice(-3).includes(a.toLowerCase()))s-=2;   
-    if(rec.includes(t.id))s-=3;                                           
-    s+=Math.random()*1.5;                                                 
-    if(s>bs){bs=s;best=i}
-  }
-  if(best>idx+1){const[t]=queue.splice(best,1);queue.splice(idx+1,0,t)}
+  // radio or your own playlist alike: nextsong.js picks the best mix with the playing song; vibePick() is the fallback. No song is thrown out of the list for not fitting.
+  if(window.djNext&&window.djNext.pick&&window.djNext.pick())return;
+  return vibePick();
 }
 
 // --- BPM / TEMPO MATCHING ---
@@ -364,26 +327,7 @@ function tempoPick(){return window.__windowed(_tempoPick)()}
 function _tempoPick(){
   if(!djOn||!smartOK||pre||queue.length<3||idx+1>=queue.length)return;
   if(lockLive())return lockedTempo();                                    // never overwrite a slot pick with an outside artist
-  if(radioOn)return;                                                      // vibePick already matched energy + BPM for the radio
-  
-  const cur = queue[idx];
-  const curTier = tierOf(cur);
-  const ce = en(cur);
-  let best = -1, bd = 9;
-  const R = recentArts();
-
-  for(let i=idx+1;i<queue.length;i++){
-    const t = queue[i];
-
-    // Skip if it breaks the energy rule
-    if (Math.abs(en(t) - ce) >= 2) continue;
-    // Skip an artist that just played (the tempo match must never bring the same artist back)
-    if (R.has(ak(t).toLowerCase())) continue;
-
-    const d = Math.abs(tierOf(t)-curTier);
-    if(d<bd){bd=d;best=i;if(d===0)break}
-  }
-  if(best>idx+1){const[t]=queue.splice(best,1);queue.splice(idx+1,0,t)}
+  // lock off: smartPick() has already chosen, so nothing here may override it
 }
 
 let mfBusy=false;
