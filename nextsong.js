@@ -234,7 +234,7 @@ function pick(why) { return window.__windowed ? window.__windowed(_pick)(why) : 
 function _pick(why) {
   if (typeof djOn !== 'undefined' && !djOn) return false;           /* DJ off: the list plays in its own order, nothing is moved */
   if (!ON()) return false;                                         /* switched off in Settings: brain.js's vibePick() runs as before */
-  if (typeof radioOn === 'undefined' || !radioOn || !queue.length || idx + 1 >= queue.length) return false;
+  if (!queue.length || idx + 1 >= queue.length) return false;
   const cur = queue[idx]; if (!cur) return false;
   /* songs you already disliked still go (same rule as before) */
   try { const T = taste(); for (let i = Math.min(queue.length, idx + 12) - 1; i > idx; i--) if (((T.tr || {})['yt' + queue[i].id] || 0) <= -4) queue.splice(i, 1); } catch (e) {}
@@ -287,7 +287,7 @@ function judgeSkip(t, ms) {                                        /* the user p
   const o = window.goSong;
   if (typeof o === 'function') window.goSong = function (dir) {
     try {
-      if (dir > 0 && running && queue[idx] && radioOn) {
+      if (dir > 0 && running && queue[idx]) {
         const t = queue[idx], before = queue[idx + 1] && queue[idx + 1].id;
         judgeSkip(t, playMs); skipSeen = t.id;
         if (!fading) { pick('re-rank after skip'); if (queue[idx + 1] && queue[idx + 1].id !== before) pre = null; }   /* the song after a skip already reflects the skip */
