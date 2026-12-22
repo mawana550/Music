@@ -253,8 +253,13 @@ async function handle(text) {
     if (!items.length) { unduck(); return say(heard + '<small>I couldn\'t find an official song for that. Try again with the artist name. 🎤</small>', 6000, 3); }
 
     pausedByMe = false;
-    mixIn([items[0]]);
-    say(heard + '<small>Plays next: <b>' + esc(nameOf(items[0])) + '</b> ✅</small>', 5200, 3);
+    const choose = t => { mixIn([t]); say(heard + '<small>Plays next: <b>' + esc(nameOf(t)) + '</b> ✅</small>', 5200, 3); };
+    const opts = window.djChoices ? window.djChoices(p.q, items) : [items[0]];
+    if (opts.length < 2) return choose(opts[0]);
+    unduck();
+    say(heard + '<small>Which one do you mean?</small>' + opts.map((t, i) => '<button type="button" class="rb-pick" data-i="' + i + '">' + esc(t.title) + '</button>').join('') +
+      '<button type="button" class="rb-pick" data-i="-1">None of these</button>', 45000, 3);
+    SAY.querySelectorAll('.rb-pick').forEach(b => b.onclick = () => { const t = opts[+b.dataset.i]; hide(); if (t) choose(t); else typedFallback('Add the artist name.'); });
   } catch (e) {
     unduck();
     say("Hmm, the search didn't work: " + esc((e && e.message) || 'try again') + '. Try again in a moment.', 6000, 3);
