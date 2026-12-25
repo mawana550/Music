@@ -297,10 +297,25 @@ const isAmapiano = t => /amapiano|yanos|log drum/i.test((t?.title||'') + ' ' + (
    Change the number with  localStorage.adjPickWindow = '10'  (or any number). The rest of the list is untouched and comes back behind them. */
 window.__pickWindow=(()=>{try{return Math.max(2,+localStorage.getItem('adjPickWindow')||8)}catch(e){return 8}})();
 window.__noResort=true;                                                  /* a search result list is not re-sorted as a whole */
-window.__windowed=function(fn){return function(){
+/* The list is cut into blocks of 8. The DJ may reorder only inside the current block, so every song in it plays before the next block starts.
+   Songs added later (radio refill) get their own blocks and can never jump ahead of the songs already in the list. */
+let blockNo=Date.now();
+function blockSize(){
   const W=window.__pickWindow||8;
-  if(typeof queue!=='undefined'&&queue.length>idx+1+W){
-    const tail=queue.splice(idx+1+W);
+  for(let i=idx+1,n=0;i<queue.length;i++){
+    if(queue[i].blk!=null){n=0;continue}
+    if(n++%W===0)blockNo++;
+    queue[i].blk=blockNo;
+  }
+  const first=queue[idx+1];if(!first)return 0;
+  let k=1;while(k<W&&queue[idx+1+k]&&queue[idx+1+k].blk===first.blk)k++;
+  return k;
+}
+window.__windowed=function(fn){return function(){
+  if(typeof queue==='undefined')return fn.apply(this,arguments);
+  const n=blockSize();
+  if(queue.length>idx+1+n){
+    const tail=queue.splice(idx+1+n);
     try{return fn.apply(this,arguments)}finally{for(const t of tail)queue.push(t)}
   }
   return fn.apply(this,arguments);
@@ -345,18 +360,6 @@ window.beginFade=function(f){
       const cur = queue[idx];
       const next = queue[pre.i];
       
-      const ce = en(cur), te = en(next);
-      
-      // EMERGENCY ABORT: If it tries to jump temperatures, cancel the mix and skip
-      if (Math.abs(te - ce) >= 2) {
-          say('Skipped a song with the wrong temperature.', [], 3000);
-          idx = pre.i; 
-          pre = null;
-          fading = false;
-          setTimeout(nextSong, 500); 
-          return; 
-      }
-
       restore=sel.value;
       // FORCE SMOOTH CROSSFADE
       sel.value='blend'; 
@@ -377,7 +380,7 @@ window.beginFade=function(f){
 };
 
 const _w=window.warmNext;
-window.warmNext=function(dir=1,at=null){if(dir===1&&at==null){try{smartPick()}catch(e){}try{tempoPick()}catch(e){}try{window.__pinNext&&window.__pinNext()}catch(e){}}return _w.call(this,dir,at)};
+window.warmNext=function(dir=1,at=null){if(dir===1&&at==null){let held=false;try{held=window.__pinNext&&window.__pinNext(true)}catch(e){}if(!held){try{smartPick()}catch(e){}try{tempoPick()}catch(e){}}}return _w.call(this,dir,at)};
 const _ot=window.onTrack;
 window.onTrack=function(){
   const r=_ot.apply(this,arguments);
