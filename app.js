@@ -405,7 +405,7 @@ $('list').onclick=e=>{
       render();return;
     }
   }
-  const li=e.target.closest('li');if(li&&+li.dataset.i!==idx)mixTo(+li.dataset.i,3);
+  const li=e.target.closest('li');if(li&&window.djRegion)djRegion.keep(queue[+li.dataset.i]);if(li&&+li.dataset.i!==idx)mixTo(+li.dataset.i,3);
 };
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
 const weave=lists=>{const out=[],seen=new Set();for(let i=0;;i++){let any=false;for(const l of lists)if(l[i]){any=true;if(!seen.has(l[i].id)){seen.add(l[i].id);out.push(l[i])}}if(!any)break}return out};
@@ -680,10 +680,17 @@ async function search(q,n=10,order){
 }
 async function playQs(qs){
   if(!qs.length)return alert('Type some artists and/or pick genres.');
-  try{busy('Finding songs…');$('home').classList.remove('open');const per=Math.max(6,Math.min(15,50/qs.length|0));setQueue(weave(await Promise.all(qs.map(q=>(window.smartSearch&&/ songs$/.test(q))?window.smartSearch(q.replace(/ songs$/,''),per).catch(()=>search(q,per)):search(q,per)))));radioOn=$('endless').checked}catch(e){alert(e.message)}
+  try{busy('Finding songs…');$('home').classList.remove('open');const per=Math.max(6,Math.min(15,50/qs.length|0));const found=weave(await Promise.all(qs.map(q=>(window.smartSearch&&/ songs$/.test(q))?window.smartSearch(q.replace(/ songs$/,''),per).catch(()=>search(q,per)):search(q,per))));if(window.djRegion)found.forEach(djRegion.keep);setQueue(found);radioOn=$('endless').checked}catch(e){alert(e.message)}
 }
 $('go').onclick=()=>playQs([...$('artists').value.split(',').map(s=>s.trim()).filter(Boolean).map(s=>s+' songs'),...[...document.querySelectorAll('.chip.on')].map(c=>c.dataset.q)]);
 
+/* one tidy description of a song, so the same song from two uploads counts as one */
+function normSeed(t){
+  const n=names(t),ch=(t.ch||'').replace(/ - Topic|VEVO|Official/ig,'').trim(),art=(n.art||ch).trim(),song=(n.song||t.title||'').replace(/\s*\b(ft\.?|feat\.?|featuring)\b.*$/i,'').trim();
+  const arts=art.split(/\s*(?:,|&|\bx\b|\bft\.?|\bfeat\.?|\bfeaturing\b)\s*/i).filter(Boolean),ak=artKey(arts[0]||art);
+  const sk=song.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+  return{art:arts[0]||art,arts,ak,song,title:t.title||'',key:ak+'|'+(sk||t.id)};
+}
 const GEN=['afrobeats','afrobeat','afropop','afroswing','amapiano','uk drill','drill','grime','hip hop','rap','trap','r&b','dancehall','reggae','pop','house','gospel','highlife','gengetone','bongo flava','lo-fi','soul','jazz','rock','latin','reggaeton','k-pop'];
 const REG=['nigerian','naija','ghana','uk','south africa','kenya','tanzania','jamaica'];
 const wordIn=(x,h)=>new RegExp('(^|[^a-z])'+x.replace(/[-&]/g,'\\$&')+'([^a-z]|$)').test(h);
@@ -934,6 +941,7 @@ async function addLinks(play){
       let items=[];try{items=await playlistItems(lid)}catch(e){}
       if(items.length){
         $('urls').value='';
+        if(window.djRegion)items.forEach(djRegion.keep);
         if(play){queue=items;idx=0;radioOn=false;pre=null;hardStart();busy('Playing the playlist in its own order ('+items.length+' songs)')}
         else{queue=queue.concat(items);render();busy('Added '+items.length+' songs')}
         return;
