@@ -147,3 +147,8 @@ body.noflow #rbot,body.manual-open #rbot{display:none}
 /* DJ off: no spinning, no swaying, no blinking: one still picture */
 #rbot.still,#rbot.still *{animation:none!important;transition:none!important}
 #rbot.still .rb-glow{opacity:.35}
+
+/* song choices: full-width rows, always above the other floating buttons, scrollable on small screens */
+#rbot:has(.rb-say.on){z-index:40}
+#rbot .rb-say{max-height:45vh;overflow-y:auto;overscroll-behavior:contain}
+#rbot .rb-say .rb-pick{display:block;width:100%;margin-top:6px;text-align:left;touch-action:manipulation}
