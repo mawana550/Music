@@ -36,6 +36,8 @@ setInterval(sweep, 3000);
 window.djCommand = text => {
   const s = text.toLowerCase().replace(/[.!?]+$/, '').replace(/^(hey |dj |please |can you )+/, '').replace(/ please$/, '').trim();
   const kind = w => SAME[w] || w;
+  const al = s.match(/^(?:allow|bring back|unblock) (.+?)(?: music| songs)?(?: again)?$/);
+  if (al && window.djRegion && djRegion.allow(al[1]) && !blocked.includes(kind(al[1]))) return al[1] + ' is allowed now.';
   if (/^(allow|play) (everything|all( music| styles)?)( again)?$/.test(s)) { blocked = []; save(); return 'All styles are allowed again.'; }
   let m = s.match(/^(?:allow|bring back|unblock) (.+?)(?: music| songs)?(?: again)?$/) || s.match(/^play (.+?)(?: music| songs)? again$/);
   if (m && blocked.includes(kind(m[1]))) { blocked = blocked.filter(k => k !== kind(m[1])); save(); return m[1] + ' is allowed again.'; }
@@ -102,6 +104,7 @@ async function playList(r) {
     }
     if (!list.length) return tell('I found no ' + label(r) + '. Try other words.');
     try { window.djLock && djLock.clear(); } catch (e) {}
+    if (window.djRegion) list.slice(0, 40).forEach(djRegion.keep);   /* you asked for these */
     setQueue(list.slice(0, 40));
     radioOn = false;                                           /* stay on what was asked for */
     tell('Playing ' + label(r) + '.');
