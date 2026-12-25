@@ -6,7 +6,7 @@
                remembered (localStorage 'adjMixDNA'), so a song is only ever analysed once.
    2. INTRO    startFor() / mergePoint() use that: a song that starts straight away is NOT skipped, a song with silence or a long quiet intro is skipped
                further (the drop lands when the crossfade ends). Songs that are not analysed yet keep the old Settings value (Skip video intros).
-   3. MIX OUT  limitFor() moves the mix point (the "plays 90 s" time) to the best bar / phrase boundary near it (earlier or later, up to 12 s),
+   3. MIX OUT  limitFor() moves the mix point (the "plays 90 s" time) to the best bar / phrase boundary near it (earlier or later, up to 24 s),
                preferring a quieter section. The crossfade length becomes a whole number of bars.
    4. CROSSFADE Incoming deck is shifted so its beats land on the outgoing beats, tempo-matched (max 7 %), phase-locked while it fades, bass swapped
                (the outgoing bass leaves while the incoming bass arrives), and a true equal-power volume curve.
@@ -291,11 +291,11 @@ window.limitFor=function(d,s,i){
     const nxt=queue[(idx+1)%queue.length],p=planMix(ro,dnaOf(nxt)),F=p.F,bl=240/ro.bpm;
     const M0=L0-ft,aEnd=ro.dur-3;                                    /* only choose inside what was analysed */
     let best=null;
-    for(let k=Math.floor((M0-12-ro.a)/bl);;k++){
-      const m=ro.a+k*bl;if(m>M0+12)break;if(m<s+20||m<c+1.5||m+F>d-.5||m+F>aEnd)continue;
+    for(let k=Math.floor((M0-24-ro.a)/bl);;k++){
+      const m=ro.a+k*bl;if(m>M0+24)break;if(m<s+20||m<c+1.5||m+F>d-.5||m+F>aEnd)continue;
       const kk=k-ro.ph,p8=((kk%8)+8)%8===0,p4=((kk%4)+4)%4===0;
       let e=0,cnt=0;for(let x=m;x<m+F;x+=1){e+=eAt(ro,x);cnt++}e/=Math.max(1,cnt);
-      const sc=-Math.abs(m-M0)/12*.9+(p8?.6:p4?.3:0)+.35*(1-clamp(e,0,1.2)/1.2);
+      const sc=-Math.abs(m-M0)/24*.9+(p8?.6:p4?.3:0)+.35*(1-clamp(e,0,1.2)/1.2);
       if(!best||sc>best.sc)best={sc,m};
     }
     let L=L0;
