@@ -78,11 +78,32 @@ const BAD=window.vidGuard.merge(/\b(skit|interlude|intro|outro|reaction|intervie
 const isAudio=t=>/ - Topic$/i.test(t.ch||'')||/official audio|lyrics?|visuali[sz]er|\baudio\b/i.test(t.title);
 const NOSKIP=/laho|amapiano|afrobeats|dancehall|remix|club|banger|sped up|trap|drill/i;
 const noSkip=t=>NOSKIP.test(t.title||'');
+/* INTRO SKIP: one rule for every place a song starts.
+   1 your saved start  2 off  3 manual seconds  4 marked non-music part of the video (SponsorBlock)  5 the seconds box, for songs that look like videos
+   (mixer.js puts the AI's listening result between 4 and 5). */
+const playId=id=>(vidOn&&window.vidAlias&&window.vidAlias[id])||id;   /* video mode plays the official video: another id, another intro */
+const SB={},sbAsked={};
+function sbLookup(id){
+  if(!id||sbAsked[id])return;sbAsked[id]=1;
+  fetch('https://sponsor.ajay.app/api/skipSegments?videoID='+encodeURIComponent(id)+'&categories='+encodeURIComponent('["music_offtopic","intro"]'))
+    .then(r=>{if(r.status===404)return[];if(!r.ok)throw 0;return r.json()})
+    .then(list=>{let end=0;list.map(x=>x.segment).sort((a,b)=>a[0]-b[0]).forEach(([a,b])=>{if(a<=end+3)end=Math.max(end,b)});SB[id]=Math.min(end,180)})
+    .catch(()=>{setTimeout(()=>delete sbAsked[id],60000)});
+}
+function markedStart(t){
+  const id=playId(t.id);
+  if(!vidOn&&window.CatalogURL&&window.CatalogURL(t.id))return 0;   /* catalog MP3: video markings do not apply */
+  sbLookup(id);return SB[id]||0;
+}
+const skipManual=()=>$('skipmode').value==='manual';
+const skipSecs=()=>Math.max(0,+$('vidskip').value||0);
 function startFor(t){
   if(learned[t.id]!=null)return learned[t.id];
-  if(!djOn||!$('smart').checked||!t.ch)return 0;
-  if(isAudio(t)||noSkip(t))return 0;
-  return Math.max(0,+$('vidskip').value||0);
+  if(!djOn||!$('smart').checked)return 0;
+  if(skipManual())return skipSecs();
+  const m=markedStart(t);if(m)return m;
+  if(!t.ch||isAudio(t)||noSkip(t))return 0;
+  return skipSecs();
 }
 
 let vidOn=false;
@@ -188,13 +209,8 @@ function primeDeck(i){
 }
 
 function mergePoint(t){
-  if(learned[t.id]!=null)return{start:learned[t.id],why:'learned'};
-  if(!t.ch)return{start:0,why:'no channel info'};
-  if(isAudio(t))return{start:0,why:'audio upload — starts on beat'};
-  if(noSkip(t))return{start:0,why:'beat-start song'};
-  const skip=Math.max(0,+$('vidskip').value||0);
-  const lead=Math.min(2,fadeLen()/2);
-  return{start:Math.max(0,skip-lead),why:`video intro ≈${skip}s`};
+  const start=startFor(t);
+  return{start,why:learned[t.id]!=null?'learned':start?'intro skipped':'plays from the start'};
 }
 
 function warmNext(dir=1,at=null){
@@ -427,7 +443,7 @@ function hardStart(at){
   ac();running=true;paused=false;fading=false;fd=null;pre=null;
   P.forEach(p=>p.stopVideo());
   active=0;vol(0,100);vol(1,0);op(0,1);op(1,0);xt=[0,0];sugg=[0,0];
-  const t=queue[idx];st[0]=at!=null?at:(learned[t.id]!=null?learned[t.id]:0);deckVid[0]=t.id;
+  const t=queue[idx];st[0]=at!=null?at:startFor(t);deckVid[0]=t.id;
   P[0].loadVideoById({videoId:t.id,startSeconds:st[0]});
   onTrack();render();layoutDecks();
   if(IOS){primeDeck(0);primeDeck(1);}
@@ -1242,12 +1258,32 @@ $('home').addEventListener('pointerdown',e=>{if(e.target===$('home'))$('home').c
 addEventListener('keydown',e=>{if(e.key==='Escape'&&$('home').classList.contains('open'))$('home').classList.remove('open')});
 $('bHome').onclick=showHome;
 
-const SET=['mode','sec','fade','sugg','lovefull','strictlen','smart','vidskip','fxv','pfade','shuf','endless','ds','lights'];
+const SET=['mode','sec','fade','sugg','lovefull','strictlen','smart','skipmode','vidskip','fxv','pfade','shuf','endless','ds','lights'];
 function saveSet(){const o={};SET.forEach(k=>{const e=$(k);o[k]=e.type==='checkbox'?e.checked:e.value});LS.set('adjSet',o);document.body.dataset.lights=$('lights').value}
 $('shSet').addEventListener('change',()=>{saveSet();layoutDecks()});
 (function(){const o=LS.get('adjSet',{});SET.forEach(k=>{if(o[k]==null)return;const e=$(k);if(e.type==='checkbox')e.checked=o[k];else{e.value=o[k]}});document.body.dataset.lights=$('lights').value||'2'})();
 /* one time: effects used to be saved very quiet (or at 0) on some devices, which made every mix effect silent */
 (function(){try{if(!localStorage.getItem('adjFxvV3')){if(+$('fxv').value<.7){$('fxv').value=.9;saveSet()}localStorage.setItem('adjFxvV3','1')}}catch(e){}})();
+
+/* The skip point can become known after a song has started (AI still listening, lookup still loading), and settings can change mid-song:
+   jump forward once it is known. Only near the start of a song, and only once, so your own seeking is never undone. */
+let skipDone='',skipForce=false;
+setInterval(()=>{
+  try{
+    if(!running||paused||fading||fd||!djOn||resumeAt!=null)return;
+    const t=queue[idx],p=P[active];if(!t||!p||deckVid[active]!==t.id||p.getPlayerState()!==1)return;
+    const key=idx+'|'+playId(t.id),c=p.getCurrentTime()||0,d=p.getDuration()||0;
+    if(skipDone===key&&!skipForce)return;
+    const to=startFor(t);
+    if(to>c+1&&(skipForce||c<(st[active]||0)+15)&&(!d||to<d-30)){p.seekTo(to,true);st[active]=to;skipDone=key}
+    else if(c>(st[active]||0)+15)skipDone=key;
+    skipForce=false;
+  }catch(e){}
+},700);
+['smart','skipmode','vidskip'].forEach(id=>$(id).addEventListener('change',()=>{
+  skipForce=true;
+  if(running&&!fading&&pre){pre=null;warmNext()}       /* reload the waiting song with the new start */
+}));
 
 addEventListener('keydown',e=>{
   if(document.body.classList.contains('manual-open'))return;     /* Manual DJ has its own keys */
