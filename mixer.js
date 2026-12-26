@@ -190,7 +190,7 @@ async function readCapped(url,cap){
 function urlsFor(id){
   const u=[];
   try{if(typeof window.CatalogURL==='function'){const c=window.CatalogURL(id);if(c)u.push(c)}}catch(e){}
-  try{if(window.Decks&&window.Decks.streamUrl)u.push(window.Decks.streamUrl(id))}catch(e){}
+  try{if(window.adjStreamUrl)u.push(window.adjStreamUrl(id))}catch(e){}
   return u;
 }
 const decode=buf=>new Promise((res,rej)=>{try{const p=AC.decodeAudioData(buf,res,rej);if(p&&p.then)p.then(res,rej)}catch(e){rej(e)}});
@@ -214,7 +214,7 @@ function listenAhead(){
   try{ensureFx();
     if(!on('mixAI')&&!on('mixBeat')&&!on('mixFx'))return;
     if(SAVEDATA())return;                                              /* the phone asked for "data saver": no background downloads at all */
-    const list=(LIGHT()?[queue[idx],queue[idx+1]]:[queue[idx],queue[idx+1],queue[idx+2],queue[idx+3]]).filter(Boolean);   /* phones: only this song and the next one */
+    const list=(LIGHT()?[queue[idx],queue[idx+1]]:[queue[idx],queue[idx+1],queue[idx+2],queue[idx+3]]).filter(Boolean).map(t=>{markedStart(t);return{id:playId(t.id)}});   /* phones: only this song and the next one */
     list.forEach(t=>{if(stale(t.id)&&!busy.has(t.id))chain=chain.then(()=>analyzeTrack(t)).then(()=>yieldUI())});
   }catch(e){}
 }
@@ -254,7 +254,7 @@ function planMix(ro,ri){
   planCache.set(key,out);if(planCache.size>60)planCache.delete(planCache.keys().next().value);
   return out;
 }
-const dnaOf=t=>t&&DNA[t.id];
+const dnaOf=t=>t&&DNA[playId(t.id)];
 
 /* ---- intro skip: the song that will be heard (incoming) */
 const _startFor=window.startFor,_mergePoint=window.mergePoint;
@@ -262,6 +262,7 @@ function entryFor(t){
   try{
     if(!on('mixAI')||!djOn||!$('smart').checked||!t)return null;
     if(learned&&learned[t.id]!=null)return null;                     /* your own saved start always wins */
+    if(skipManual()||markedStart(t))return null;                     /* your seconds, or a marked intro, come first */
     const ri=dnaOf(t);if(!ri)return null;
     const ro=dnaOf(queue[idx]&&queue[idx].id!==t.id?queue[idx]:null);
     const p=planMix(ro,ri);
