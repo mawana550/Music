@@ -59,6 +59,7 @@ function engineButton(){return;try{  /* removed: this button reloaded the whole 
 }catch(e){}}
 engineButton();
 
+window.adjStreamUrl=id=>serverBase()+'/api/stream?videoId='+encodeURIComponent(id);   /* the AI listens through this, with either player */
 if(ENGINE==='yt'){
   const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';document.head.appendChild(s);engineSetting();return;
 }
