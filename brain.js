@@ -293,33 +293,9 @@ function vibePick(){
 const isGospel = t => /gospel|worship|praise|christian|jesus/i.test((t?.title||'') + ' ' + (t?.ch||''));
 const isAmapiano = t => /amapiano|yanos|log drum/i.test((t?.title||'') + ' ' + (t?.ch||''));
 
-/* The DJ picks the best next song for the vibe and tempo, but ONLY from the next few songs of the list (default 8), so the list stays roughly in its own order.
-   Change the number with  localStorage.adjPickWindow = '10'  (or any number). The rest of the list is untouched and comes back behind them. */
-window.__pickWindow=(()=>{try{return Math.max(2,+localStorage.getItem('adjPickWindow')||8)}catch(e){return 8}})();
+/* The DJ searches all the upcoming songs (not blocks of 8), so a slow song waits until it actually fits. */
 window.__noResort=true;                                                  /* a search result list is not re-sorted as a whole */
-/* The list is cut into blocks of 8. The DJ may reorder only inside the current block, so every song in it plays before the next block starts.
-   Songs added later (radio refill) get their own blocks and can never jump ahead of the songs already in the list. */
-let blockNo=Date.now();
-function blockSize(){
-  const W=window.__pickWindow||8;
-  for(let i=idx+1,n=0;i<queue.length;i++){
-    if(queue[i].blk!=null){n=0;continue}
-    if(n++%W===0)blockNo++;
-    queue[i].blk=blockNo;
-  }
-  const first=queue[idx+1];if(!first)return 0;
-  let k=1;while(k<W&&queue[idx+1+k]&&queue[idx+1+k].blk===first.blk)k++;
-  return k;
-}
-window.__windowed=function(fn){return function(){
-  if(typeof queue==='undefined')return fn.apply(this,arguments);
-  const n=blockSize();
-  if(queue.length>idx+1+n){
-    const tail=queue.splice(idx+1+n);
-    try{return fn.apply(this,arguments)}finally{for(const t of tail)queue.push(t)}
-  }
-  return fn.apply(this,arguments);
-}};
+window.__windowed=fn=>fn;
 function smartPick(){return window.__windowed(_smartPick)()}
 function _smartPick(){
   LK.pick='';
