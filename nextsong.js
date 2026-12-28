@@ -27,7 +27,7 @@
 const J = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
 const W = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-const CFG = Object.assign({ adjacent: 0.2, window: 60, histW: [.2, .14, .09, .05, .02], noRepeat: 100 }, J('adjNSCfg', {}));
+const CFG = Object.assign({ adjacent: 0.2, window: 200, histW: [.2, .14, .09, .05, .02], noRepeat: 100 }, J('adjNSCfg', {}));
 
 /* ---------------------------------------------------------------- 1. what a song is, from its metadata */
 /* sub-styles, most specific first: [name, pattern, typical BPM, family] */
@@ -243,6 +243,13 @@ function _pick(why) {
   const ranked = rank(cur), a = ranked.a;
   let out = ranked.out;
   if (!out.length) return false;                                   /* nothing fits the rules: brain.js's vibePick() takes over */
+  /* BEAT FIRST: only songs close in tempo and energy compete. If none is close, take the nearest, so the change is a step and not a drop. */
+  const gap = x => bpmDist(a.bpm, x.c.bpm) + 100 * Math.abs(a.energy - x.c.energy);
+  const fit = (d, e) => out.filter(x => bpmDist(a.bpm, x.c.bpm) <= d && Math.abs(a.energy - x.c.energy) <= e && !(a.energy >= .55 && x.c.slow));
+  let close = fit(8, .15);
+  if (!close.length) close = fit(16, .25);
+  if (!close.length) { const min = Math.min(...out.map(gap)); close = out.filter(x => gap(x) <= min + 5); }
+  out = close;
   const other = out.filter(x => x.c.ak !== a.ak);                  /* the same artist never plays back to back, unless it is all that is left */
   if (other.length) out = other;
   out.sort((x, y) => y.s - x.s);
