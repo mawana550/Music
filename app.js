@@ -958,7 +958,7 @@ async function addLinks(play){
       if(items.length){
         $('urls').value='';
         if(window.djRegion)items.forEach(djRegion.keep);
-        if(play){queue=items;idx=0;radioOn=false;pre=null;hardStart();busy('Playing the playlist in its own order ('+items.length+' songs)')}
+        if(play){queue=items;idx=0;radioOn=false;pre=null;hardStart();busy((djOn?'DJ is mixing this playlist by beat (':'Playing the playlist in its own order (')+items.length+' songs)')}
         else{queue=queue.concat(items);render();busy('Added '+items.length+' songs')}
         return;
       }
