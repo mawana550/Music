@@ -39,6 +39,7 @@ flow.appendChild(R);
 const SAY = R.querySelector('.rb-say');
 /* a picture that cannot load shows a small broken-image icon that moves with the arm / head: hide such pictures completely */
 R.querySelectorAll('img').forEach(im => {
+  im.dataset.src = im.getAttribute('src');
   const bad = () => { im.style.display = 'none'; im.removeAttribute('src'); };
   im.addEventListener('error', bad);
   if (im.complete && im.naturalWidth === 0 && im.getAttribute('src')) setTimeout(() => { if (im.naturalWidth === 0) bad(); }, 1500);
@@ -289,9 +290,19 @@ setTimeout(() => {
       const fs = box.classList.contains('fs');
       if (fs && R.parentNode !== box) box.appendChild(R);
       else if (!fs && R.parentNode !== flow) flow.appendChild(R);
+      /* full screen: DJ on = always shown, DJ off = hidden. Set inline so no stylesheet can override it */
+      if (fs) {
+        const show = typeof djOn === 'undefined' || djOn;
+        R.style.setProperty('display', show ? 'block' : 'none', 'important');
+        R.style.setProperty('visibility', 'visible', 'important');
+        R.style.setProperty('opacity', '1', 'important');
+        R.querySelectorAll('img').forEach(im => { if (im.style.display === 'none') im.style.display = ''; if (!im.getAttribute('src')) im.src = im.dataset.src; });
+      } else ['display', 'visibility', 'opacity'].forEach(k => R.style.removeProperty(k));
     };
     new MutationObserver(sync).observe(box, { attributes: true, attributeFilter: ['class'] });
     document.addEventListener('fullscreenchange', sync);
+    setInterval(sync, 700);                                        /* catches DJ on / off and anything that moved or hid it */
+    sync();
     box.addEventListener('dblclick', e => {                        /* double click the picture: full screen on / off */
       if (e.target.closest('button, input, #fsctl, #rbot, a')) return;
       try { box.classList.contains('fs') ? exitFS() : enterFS(); } catch (x) {}
