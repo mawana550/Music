@@ -154,4 +154,6 @@ body.noflow #rbot,body.manual-open #rbot{display:none}
 #rbot .rb-say .rb-pick{display:block;width:100%;margin-top:6px;text-align:left;touch-action:manipulation}
 
 #tapcatch{position:absolute;left:0;top:0;right:0;height:75%;z-index:5;display:none;touch-action:manipulation}
-#box.vid>#tapcatch,#box.fs>#tapcatch{display:block}
+#box.vid>#tapcatch{display:block}                     /* video only: audio-only keeps its own tap and swipe */
+#box>.boxctl{z-index:11}
+@media (max-width:900px),(pointer:coarse){#box.fs.vid>#vVid{display:grid!important;position:absolute;left:12px;bottom:92px;z-index:11}}
