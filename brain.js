@@ -246,6 +246,7 @@ window.djEra={
   of:eraOf,                                        // 'old' | 'new' | '?'
   ensure:ensureEra,                                // fills in release years for ids we have not seen yet
   year:t=>{const p=PUB[t&&t.id];return p&&p.y!=null?p.y:null},   // release year (or the first sign of one), null if unknown
+  of:eraOf,
   cut:oldCut,                                      // "classic" = this year or older
   why:(seed,m)=>classicWhy(seed,m||{}),            // '' = not classic, otherwise the reason it is
   SLOTS
@@ -296,11 +297,47 @@ const isAmapiano = t => /amapiano|yanos|log drum/i.test((t?.title||'') + ' ' + (
 /* The DJ searches all the upcoming songs (not blocks of 8), so a slow song waits until it actually fits. */
 window.__noResort=true;                                                  /* a search result list is not re-sorted as a whole */
 window.__windowed=fn=>fn;
-function smartPick(){return window.__windowed(_smartPick)()}
+/* OLD ERA: when the song or most of the radio is old, new releases leave this session's Up next (a saved radio is not edited) */
+const MODERN=/ama ?piano|mapiano|\byanos?\b|log ?drum|gengetone|arbantone|\bdrill\b|sped ?up|afrobeats/i;
+function oldSession(){
+  const cur=queue[idx];if(!cur)return false;
+  if(eraOf(cur)==='old')return true;
+  const k=queue.slice(0,40).map(eraOf);return k.length>4&&k.filter(e=>e==='old').length>=k.length*.5;
+}
+function isNewSong(t){
+  const e=eraOf(t),p=PUB[t.id];if(e==='old')return false;
+  const x=meta[t.id];return MODERN.test([t.title,t.ch,...((x&&x.tags)||[])].join(' '))||(e==='new'&&!!p&&!p.w);
+}
+function keepEra(){
+  if((typeof djOn!=='undefined'&&!djOn)||pre||!oldSession())return;
+  const drop=new Set(queue.slice(idx+1).filter(isNewSong));
+  if(drop.size){queue=queue.filter((t,i)=>i<=idx||!drop.has(t));try{render()}catch(e){}}
+}
+window.djOldSession=oldSession;
+/* choose the next song as soon as one starts, so Up next shows the DJ's choice and not the playlist order */
+let pickedFor='',pickedT=null,eraAsk='';
+setInterval(async()=>{
+  const cur=queue[idx];if(!cur||pre||(typeof djOn!=='undefined'&&!djOn))return;
+  const ahead=queue.slice(idx,idx+50).map(t=>t.id),key=ahead[0]+':'+queue.length;
+  if(eraAsk!==key){eraAsk=key;try{await ensureEra(ahead)}catch(e){}}
+  keepEra();
+  if(queue[idx]!==cur||pre||(pickedFor===cur.id&&queue[idx+1]===pickedT))return;
+  let held=false;try{held=window.__pinNext&&window.__pinNext(true)}catch(e){}
+  if(!held)try{smartPick()}catch(e){}
+  if(queue[idx+1]){pickedFor=cur.id;pickedT=queue[idx+1];try{render()}catch(e){}}
+},2500);
+/* mixes.js asks for a song that DJs really play next; a queued request and the old-era rule still come first */
+window.djForceNext=t=>{
+  const cur=queue[idx];if(!cur||pre||lockLive()||(oldSession()&&isNewSong(t)))return false;
+  let held=false;try{held=window.__pinNext&&window.__pinNext(true)}catch(e){}
+  const i=queue.indexOf(t);if(held||i<=idx)return false;
+  queue.splice(i,1);queue.splice(idx+1,0,t);pickedFor=cur.id;pickedT=t;try{render()}catch(e){}return true;
+};
+function smartPick(){keepEra();const c=queue[idx];if(c&&pickedFor===c.id&&queue[idx+1]===pickedT)return;return window.__windowed(_smartPick)()}
 function _smartPick(){
   LK.pick='';
   if(typeof djOn!=='undefined'&&!djOn)return;                            // DJ off: the list plays in its own order, nothing is picked or moved
-  if(!smartOK||pre||queue.length<3||idx+2>=queue.length)return;
+  if(pre||queue.length<3||idx+2>=queue.length)return;
   if(lockLive())return slotPick();                                       // artist lock on: the 10-song slot picker decides
   // radio or your own playlist alike: nextsong.js picks the best mix with the playing song; vibePick() is the fallback. No song is thrown out of the list for not fitting.
   if(window.djNext&&window.djNext.pick&&window.djNext.pick())return;
