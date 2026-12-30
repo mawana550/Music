@@ -87,7 +87,9 @@ function prof(t) {
   let bpm = null; const m = h.match(/\b(\d{2,3})\s?bpm\b/); if (m && +m[1] >= 55 && +m[1] <= 200) bpm = +m[1];
   if (bpm == null) { const s = SUBS.find(z => (strong[0] || subs[0]) === z[0]); bpm = s ? s[2] : (typeof window.bpmEst === 'function' ? window.bpmEst(t) : 100); }
   if (!m && !subs.length && ((HI.test(h) ? 1 : 0) - (LO.test(h) ? 1 : 0)) < 0 && bpm > 80) bpm = 76;   /* nothing says the style, but the words say slow */
-  if (/sped up|nightcore|speed up/.test(h)) bpm += 25; else if (/slowed/.test(h)) bpm -= 25; else if (/remix|party|banger/.test(h)) bpm += 8;
+  const real = window.djTempo && window.djTempo.get(t.id);   /* looked up or tapped: beats every guess */
+  if (real) bpm = real;
+  else if (/sped up|nightcore|speed up/.test(h)) bpm += 25; else if (/slowed/.test(h)) bpm -= 25; else if (/remix|party|banger/.test(h)) bpm += 8;
   const kw = (HI.test(h) ? 1 : 0) - (LO.test(h) ? 1 : 0);
   const energy = clamp(.5 + (bpm - 95) / 110 + .14 * kw, 0, 1);
   const mood = MOODS.filter(z => z[1].test(title)).map(z => z[0]);
@@ -96,6 +98,7 @@ function prof(t) {
   const arts = n ? n.arts.map(a => artKey(a)).filter(a => a.length > 2) : [];
   const p = { ck, id: t.id, ak: akey(t), key: skey(t), arts, ch: (x && x.chId) || t.chId || '', subs: strong.length ? [...new Set([...strong, ...subs])] : subs, strong, fam, bpm, energy,
     slow: bpm < 82 || energy < .3, mood, tags, year, dur: DUR()[t.id] || 0, kw };
+  window.djTempoClear = () => PC.clear();
   PC.set(t.id, p); if (PC.size > 1500) [...PC.keys()].slice(0, 300).forEach(k => PC.delete(k));
   return p;
 }
@@ -211,6 +214,10 @@ function rank(cur) {
     s += Math.min(3, ((hr[(function () { try { return (names(t).art || t.ch || '').slice(0, 40); } catch (e) { return ''; } })()]) || 0) * .4);
     s -= (i - idx - 1) * .08;                                       /* the radio list's own order (hits first) as a gentle tie-breaker */
     out.push({ i, t, c, s, tight: arrOv(a.subs, c.subs) > 0 || !a.subs.length || !c.subs.length, near: isNear(a, c) });
+  }
+  if (window.djOldSession && window.djOldSession()) {          /* old session: proven old songs go first */
+    const old = out.filter(z => window.djEra.of && window.djEra.of(z.t) === 'old');
+    if (old.length) return { a, out: old };
   }
   return { a, out };
 }
