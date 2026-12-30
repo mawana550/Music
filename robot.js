@@ -303,8 +303,15 @@ setTimeout(() => {
     document.addEventListener('fullscreenchange', sync);
     setInterval(sync, 700);                                        /* catches DJ on / off and anything that moved or hid it */
     sync();
+    const tap = document.createElement('div'); tap.id = 'tapcatch';   /* sits over the video; the bottom quarter stays free for Skip Ad */
+    box.appendChild(tap);
+    let last = 0;
+    tap.addEventListener('pointerup', () => {
+      const now = Date.now();
+      if (now - last < 350) { last = 0; box.classList.contains('fs') ? exitFS() : enterFS(); } else last = now;
+    });
     box.addEventListener('dblclick', e => {                        /* double click the picture: full screen on / off */
-      if (e.target.closest('button, input, #fsctl, #rbot, a')) return;
+      if (e.target.closest('button, input, #fsctl, #rbot, #tapcatch, a')) return;
       try { box.classList.contains('fs') ? exitFS() : enterFS(); } catch (x) {}
     });
   }
